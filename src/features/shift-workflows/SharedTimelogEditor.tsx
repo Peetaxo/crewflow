@@ -193,8 +193,8 @@ export default function SharedTimelogEditor({ data, role, session, editorSession
   };
   return <Dialog.Root open onOpenChange={(open) => { if (!open) requestClose(); }}>
     <Dialog.Portal>
-      <Dialog.Overlay className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm" />
-      <Dialog.Content data-approval-report ref={swipeRef} className={role !== 'crew' ? 'report-screen' : 'fixed inset-0 z-50 flex h-[100dvh] flex-col bg-[rgb(var(--nodu-paper-rgb))] text-[var(--nodu-text)]'}
+      <Dialog.Overlay className="fixed inset-0 z-[90] bg-black/40 backdrop-blur-sm" />
+      <Dialog.Content data-approval-report ref={swipeRef} className={role !== 'crew' ? 'report-screen' : 'fixed inset-0 z-[91] flex h-[100dvh] flex-col bg-[rgb(var(--nodu-paper-rgb))] text-[var(--nodu-text)]'}
         {...(role !== 'crew' && { 'aria-describedby': undefined, 'aria-description': data.contractor.name })}>
         {managerReview ? <>
           <ReviewNav titleRef={reviewHeading} role={role} busy={state.busy || actionBusy} onBack={requestClose} />

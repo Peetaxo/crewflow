@@ -26,6 +26,14 @@ describe('global shared evidence entry', () => {
     const input = await screen.findByLabelText('Hours'); fireEvent.change(input, { target: { value: 'new hours' } });
     expect(screen.getByLabelText('Hours')).toHaveValue('new hours'); expect(screen.queryByText('Old editor')).not.toBeInTheDocument();
   });
+  it('places the loaded Crew report above the mobile event detail and lets Crew close it', async () => {
+    render(<SharedTimelogEntry legacy={<div>Old editor</div>} />);
+    const dialog = await screen.findByRole('dialog', { name: 'Evidence hodin' });
+    expect(dialog).toHaveClass('z-[91]');
+    expect(dialog.previousElementSibling).toHaveClass('z-[90]');
+    fireEvent.click(screen.getByRole('button', { name: 'Zavřít evidenci' }));
+    expect(mocks.close).toHaveBeenCalledWith(null);
+  });
   it('masks immediately while identity is switching and rejects its old load result', async () => {
     let finish!: (value: ShiftEvidenceData) => void; mocks.load.mockReturnValueOnce(new Promise((r) => { finish = r; }));
     const view = render(<SharedTimelogEntry legacy={<div>Old editor</div>} />);

@@ -53,7 +53,7 @@ it('completes the real shared crew → CH correction → crew confirmation → C
   editor = open(ch, 1);
   expect(screen.getByRole('heading', { name: 'Kontrola výkazu' })).toBeInTheDocument();
   expect(screen.queryAllByLabelText('Cestovné celkem (km)')).toHaveLength(0);
-  expect(screen.getAllByText('08:00 - 16:00')).toHaveLength(2);
+  expect(screen.getAllByText('08:00–16:00')).toHaveLength(2);
   fireEvent.click(screen.getByRole('button', { name: 'Upravit výkaz' }));
   fireEvent.click(within(screen.getByRole('region', { name: 'Instalace' })).getByRole('button', { name: /Cestovné za celý výkaz/ }));
   fireEvent.change(within(screen.getByRole('region', { name: 'Instalace' })).getByLabelText('Cestovné celkem (km)'), { target: { value: '12' } });

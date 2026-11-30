@@ -42,13 +42,19 @@ describe('EventApprovalPanel', () => {
   it('prioritizes two incoming reports and keeps 18 approved people collapsed while reviewing the entire person', () => {
     const onExpandedChange = vi.fn();
     mount({ onExpandedChange });
-    expect(screen.getByText('2 nové výkazy ke schválení')).toBeVisible();
-    expect(screen.getByText('20 / 20')).toBeVisible();
-    expect(screen.getByText('18 / 20')).toBeVisible();
+    expect(screen.getByText('2 čekají na schválení')).toBeVisible();
+    expect(screen.getByText('18 schváleno · odevzdáno 20 z 20')).toBeVisible();
+    expect(screen.getByText('14.–16. listopadu')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Lidé' })).toBeNull();
     expect(screen.queryByText('Osoba 19')).toBeNull();
     expand();
     expect(onExpandedChange).toHaveBeenCalledWith(true);
+    expect(screen.getByText('14.–16. listopadu 2026')).toBeVisible();
+    expect(screen.getByText('Nové výkazy')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Dny', pressed: true })).toBeVisible();
+    const summary = screen.getByRole('region', { name: 'Účast za celou akci' });
+    expect(summary.querySelectorAll('[data-state="approved"]')).toHaveLength(18);
+    expect(summary.querySelectorAll('[data-state="pending"]')).toHaveLength(2);
     fireEvent.click(screen.getByRole('button', { name: 'Lidé' }));
     expect(screen.getByRole('button', { name: 'Schválit pro fakturaci (2)' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Stáhnout XLSX' })).toBeVisible();
@@ -73,14 +79,14 @@ describe('EventApprovalPanel', () => {
     const affected = screen.getByRole('region', { name: '16. 11. 2026' });
     const other = screen.getByRole('region', { name: '15. 11. 2026' });
     expect(affected.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(affected).getByText('Ke schválení COO (2)')).toBeVisible();
-    expect(within(affected).getByText('10 h k vyřízení')).toBeVisible();
-    expect(within(affected).getByText(/82 h celkem/)).toBeVisible();
+    expect(within(affected).getByRole('heading', { name: 'Po 16. 11.' })).toBeVisible();
+    expect(within(affected).getByText('10 h ke schválení')).toBeVisible();
+    expect(within(affected).getByTitle(/82 h celkem/)).toBeVisible();
     expect(review(19, affected)).toHaveTextContent('6 h');
     expect(review(19, other)).toHaveTextContent('4 h');
     expect(screen.queryByText('Osoba 1')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Schválené dny (1)' })).toBeVisible();
-    expect(within(affected).getByRole('button', { name: 'Schválené výkazy (18)' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Schválené výkazy (18)', expanded: false })).toBeVisible();
+    expect(within(affected).queryByRole('button', { name: /Schválené výkazy/ })).toBeNull();
     fireEvent.click(review(19, affected));
     const dialog = screen.getByRole('dialog', { name: 'Kontrola výkazu' });
     expect(dialog).toHaveAccessibleDescription('Osoba 19 · Podzimní festival · FEST026');
@@ -101,17 +107,18 @@ describe('EventApprovalPanel', () => {
     render(<EventInbox />);
     expand();
     fireEvent.click(screen.getByRole('button', { name: mode }));
-    expect(screen.getByText('18 / 20')).toBeVisible();
+    expect(screen.getByText('18 schváleno')).toBeVisible();
     fireEvent.click(screen.getAllByRole('button', { name: 'Otevřít celý výkaz – Osoba 19' })[0]);
     fireEvent.click(screen.getByRole('button', { name: 'Schválit osobu 19' }));
     expect(screen.getByRole('button', { name: mode, pressed: true })).toBeVisible();
-    expect(screen.getByText('19 / 20')).toBeVisible();
-    expect(screen.getByText('1 nový výkaz ke schválení')).toBeVisible();
+    expect(screen.getByText('19 schváleno')).toBeVisible();
+    expect(screen.getByText('Výkaz ke schválení')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Otevřít celý výkaz – Osoba 19' })).toBeNull();
     fireEvent.click(review(20));
     fireEvent.click(screen.getByRole('button', { name: 'Schválit osobu 20' }));
     expect(screen.getByRole('button', { name: mode, pressed: true })).toBeVisible();
-    expect(screen.getAllByText('20 / 20')).toHaveLength(2);
+    expect(screen.getByText('20 schváleno')).toBeVisible();
+    expect(screen.getByText('Odevzdáno 20 z 20')).toBeVisible();
     expect(screen.getByText('Všechny výkazy schváleny')).toBeVisible();
     expect(screen.queryByText(/nový výkaz ke schválení/)).toBeNull();
   });
@@ -122,7 +129,7 @@ describe('EventApprovalPanel', () => {
       { ...reports[19], status: 'pending_ch', days: [day('2026-11-16')], submittedAt: '2026-11-18T09:00:00Z' },
     ];
     mount({ reports: [...reports.slice(0, 18), ...logs], visibleReports: logs, role: 'crewhead' });
-    expect(screen.getByText('2 výkazy k předání COO')).toBeVisible();
+    expect(screen.getByText('2 výkazy ke kontrole')).toBeVisible();
     expect(screen.getByText('1 nově ve frontě')).toBeVisible();
     expand();
     expect(review(20).compareDocumentPosition(review(19)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -138,11 +145,12 @@ describe('EventApprovalPanel', () => {
     expand();
     fireEvent.click(screen.getByRole('button', { name: 'Dny' }));
     const affected = screen.getByRole('region', { name: '16. 11. 2026' });
-    expect(within(affected).getByText('10 h k vyřízení')).toBeVisible();
-    expect(within(affected).getByText(/86 h celkem/)).toBeVisible();
+    expect(within(affected).getByText('10 h ke schválení')).toBeVisible();
+    expect(within(affected).getByTitle(/86 h celkem/)).toBeVisible();
     expect(screen.queryByText('Osoba 21')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Schválené dny (1)' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Ostatní dny (1)' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Schválené výkazy (18)' }));
+    expect(screen.getByRole('region', { name: 'Historie · 14. 11. 2026' })).toHaveTextContent('72 h celkem');
+    expect(screen.queryByText('Osoba 21')).toBeNull();
   });
 
   it('keeps the same persisted report through a numeric ID remap and closes review if the UUID or owner changes', () => {
@@ -185,16 +193,47 @@ describe('EventApprovalPanel', () => {
   it('keeps filtered results separate from attendance and only identifies missing people on complete data', () => {
     const knownRoster = [...roster, { contractorProfileId: 'missing', name: 'Eva Nová' }];
     const { unmount } = mount({ visibleReports: [incoming[0]], roster: knownRoster, includeHistory: false });
-    expect(screen.getByText('1 nový výkaz ke schválení')).toBeVisible();
-    expect(screen.getByText('20 / 21')).toBeVisible();
-    expect(screen.getByText(/Eva Nová/)).toBeVisible();
+    expect(screen.getByText('1 čeká na schválení')).toBeVisible();
+    expect(screen.getByText('18 schváleno · 1 člověk bez výkazu')).toBeVisible();
     expand();
+    expect(screen.getByText('Odevzdáno 20 z 21')).toBeVisible();
+    expect(screen.getByText('Eva Nová')).toBeVisible();
     expect(screen.queryByText('Osoba 20')).toBeNull();
     expect(screen.queryByRole('button', { name: /Schválené výkazy/ })).toBeNull();
     unmount();
     mount({ roster: knownRoster, reportsComplete: false });
     expect(screen.queryByText(/Eva Nová/)).toBeNull();
     expect(screen.getByText(/Údaje o obsazení a výkazech nejsou úplné/)).toBeVisible();
+  });
+
+  it('opens a compact queue card into the full detail and returns focus to the same event', () => {
+    mount({ compact: true, role: 'crewhead' });
+    const card = screen.getByRole('region', { name: 'Schvalování akce Podzimní festival' });
+    expect(within(card).getByText('2 nové')).toBeVisible();
+    expect(within(card).getByText('Nově po posledním schválení')).toBeVisible();
+    expand();
+    const back = screen.getByRole('button', { name: 'Zpět na schvalování' });
+    expect(back).toHaveFocus();
+    fireEvent.click(back);
+    expect(screen.getByRole('button', { name: 'Otevřít akci Podzimní festival' })).toHaveFocus();
+  });
+
+  it('calculates the people rows across unique dates and limits batch money and hours to eligible reports', () => {
+    mount({ batchIds: new Set([19]), amountFor: report => report.id === 19 ? 2500 : 1000 });
+    expand();
+    fireEvent.click(screen.getByRole('button', { name: 'Lidé' }));
+    expect(review(19)).toHaveTextContent('2 dny · 10 h');
+    expect(review(20)).toHaveTextContent('1 den · 4 h');
+    const footer = screen.getByRole('contentinfo');
+    expect(footer).toHaveTextContent('1 výkaz · 10 h');
+    expect(footer).toHaveTextContent('2 500 Kč');
+  });
+
+  it('marks only reports received after the most recent completed approval as new', () => {
+    const secondApproval = { ...reports[1], approvedAt: '2026-11-18T12:00:00Z' };
+    mount({ reports: [reports[0], secondApproval, ...incoming], role: 'crewhead', compact: true });
+    expect(screen.getByText('2 výkazy')).toBeVisible();
+    expect(screen.queryByText('Nově po posledním schválení')).toBeNull();
   });
 
   it('distinguishes draft, returned, assigned elsewhere and missing without guessing submission times from edits', () => {
@@ -205,9 +244,10 @@ describe('EventApprovalPanel', () => {
     ];
     mount({ reports: mixed, visibleReports: mixed, roster: roster.slice(0, 6), role: 'crewhead', actionableIds: new Set([1]),
       assigneeName: () => 'Anna COO', bulkAction: null, includeHistory: false });
-    expect(screen.getByText('4 / 6')).toBeVisible();
-    expect(screen.getByText(/Osoba 6/)).toBeVisible();
+    expect(screen.getByText('1 schváleno · 1 člověk bez výkazu')).toBeVisible();
     expand();
+    expect(screen.getByText('Odevzdáno 4 z 6')).toBeVisible();
+    expect(screen.getByText('Osoba 6')).toBeVisible();
     expect(review(1)).toHaveTextContent('Ke kontrole CH');
     expect(review(1)).not.toHaveTextContent('Nově ve frontě');
     expect(review(2)).toHaveTextContent('Koncept');

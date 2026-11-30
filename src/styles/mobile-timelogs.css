@@ -1,3 +1,5 @@
+@import './approval-fonts.css';
+
 .nodu-mobile-timelog-layer {
   overflow: hidden;
   background: transparent;
@@ -985,10 +987,35 @@
 
 /* Detail pages own their bottom actions and safe area. */
 body:has([data-approval-detail], [data-approval-report]) .nodu-mobile-crew-nav,
-.nodu-page-frame--mobile-crew:has([data-approval-detail]) .nodu-mobile-notification-control {
+body:has([data-approval-report]) .nodu-mobile-notification-control,
+.nodu-page-frame--mobile-crew:has([data-approval-queue-shell], [data-approval-detail]) .nodu-mobile-notification-control {
   display: none;
 }
 
-.nodu-page-frame--mobile-crew:has([data-approval-detail]) {
-  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+.nodu-page-frame--mobile-crew:has([data-approval-queue-shell]) {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) calc(5.75rem + env(safe-area-inset-bottom)) env(safe-area-inset-left);
+  background: var(--nodu-surface);
+}
+
+@media (max-width: 767px) {
+  [data-approval-event-detail], [data-approval-report], [data-approval-step] {
+    touch-action: pan-y pinch-zoom;
+    overscroll-behavior-x: contain;
+  }
+
+  [data-approval-step] {
+    width: calc(100% - 24px - env(safe-area-inset-left) - env(safe-area-inset-right));
+    max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    top: calc(50% + (env(safe-area-inset-top) - env(safe-area-inset-bottom)) / 2);
+    overflow-y: auto;
+  }
+  [data-approval-step] > button:last-child {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    top: 8px;
+    right: 8px;
+  }
+  [data-approval-step] h2 { padding-right: 30px; }
 }

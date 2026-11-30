@@ -1,68 +1,84 @@
-import { useRef, useState, type ComponentProps, type ReactNode } from 'react';
-import { TimelogCorrectionNotice } from './TimelogCorrectionNotice';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '../../../components/ui/dialog';
-import { Button } from '../../../components/ui/button';
-import StatusBadge from '../../../components/shared/StatusBadge';
-import { ManagerReportSummary } from './ManagerReportSummary';
+import { useRef, useState, type ComponentProps, type ReactNode, type Ref, type MouseEventHandler } from 'react';
+import * as Dialog from '@radix-ui/react-dialog';
+import { Check, ChevronLeft, Pencil, Undo2 } from 'lucide-react';
+import { ROLE_SHORT_LABELS } from '../../../constants';
+import { useApprovalBackSwipe } from '../../../hooks/useApprovalBackSwipe';
 import type { Event, Role, Timelog } from '../../../types';
 import { canSeeTimelogNote } from '../services/timelog-permissions';
-import { timelogPeriod } from './timelog-summary-format';
+import { ManagerReportSummary, ReviewPersonCard } from './ManagerReportSummary';
+import { TimelogCorrectionNotice } from './TimelogCorrectionNotice';
+import './timelog-review.css';
 
-type ReviewHeading = { person: string; event: Event };
+type ReviewHeading = { person: string; event: Event; role?: Role };
 
-export function TimelogReviewContent({ person, event, children, dismiss, onCloseAutoFocus }: ReviewHeading & {
-  children: ReactNode;
-  dismiss: () => void;
-  onCloseAutoFocus?: ComponentProps<typeof DialogContent>['onCloseAutoFocus'];
-}) {
-  const heading = useRef<HTMLHeadingElement>(null);
-  return <DialogContent data-approval-report closeLabel="Zavřít kontrolu výkazu"
-    className="z-[91] flex h-[100dvh] w-screen max-w-none flex-col overflow-y-auto overscroll-contain rounded-none border-0 bg-[var(--nodu-paper-strong)] px-[max(1rem,calc((100vw-48rem)/2))] pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))]"
-    onOpenAutoFocus={e => { e.preventDefault(); heading.current?.focus({ preventScroll: true }); }}
-    onKeyDown={e => {
-      if (e.key === 'Escape' && !e.defaultPrevented && e.currentTarget.contains(e.target as Node)) {
-        e.preventDefault();
-        dismiss();
-      }
-    }}
-    onCloseAutoFocus={onCloseAutoFocus}>
-    <DialogHeader className="border-b border-[var(--nodu-border)] pb-3 pr-10 text-left">
-      <DialogTitle ref={heading} tabIndex={-1}>Kontrola výkazu</DialogTitle>
-      <DialogDescription>{[person, event.name, event.job].filter(Boolean).join(' · ')}</DialogDescription>
-    </DialogHeader>
-    {children}
-  </DialogContent>;
+export function ReviewNav({ titleRef, role, busy, onBack }: { titleRef?: Ref<HTMLHeadingElement>; role?: Role; busy?: boolean; onBack: () => void }) {
+  return <header className="report-nav"><div>
+    <button data-approval-back type="button" aria-label="Zavřít kontrolu výkazu" disabled={busy} onClick={onBack}><ChevronLeft size={20} /></button>
+    <Dialog.Title ref={titleRef} tabIndex={-1} aria-label="Kontrola výkazu">Detail výkazu</Dialog.Title>
+    {role && <span>{ROLE_SHORT_LABELS[role]}</span>}
+  </div></header>;
 }
 
-export function PersonReviewTrigger({ person, event, busy, openRound, renderReview, row }: ReviewHeading & {
+export function TimelogReviewContent({ person, event, role, busy, children, dismiss, onCloseAutoFocus }: ReviewHeading & {
+  children: ReactNode; busy?: boolean;
+  dismiss: () => void;
+  onCloseAutoFocus?: ComponentProps<typeof Dialog.Content>['onCloseAutoFocus'];
+}) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const swipeRef = useApprovalBackSwipe<HTMLDivElement>(dismiss, !busy);
+  return <Dialog.Portal>
+    <Dialog.Overlay className="fixed inset-0 z-[90] bg-black/30" />
+    <Dialog.Content data-approval-report ref={swipeRef} className="report-screen" aria-describedby={undefined}
+      aria-description={[person, event.name, event.job].filter(Boolean).join(' · ')}
+      onOpenAutoFocus={e => { e.preventDefault(); heading.current?.focus({ preventScroll: true }); }}
+      onEscapeKeyDown={e => { e.preventDefault(); dismiss(); }}
+      onCloseAutoFocus={onCloseAutoFocus}>
+      <ReviewNav titleRef={heading} role={role} busy={busy} onBack={dismiss} />
+      {children}
+    </Dialog.Content>
+  </Dialog.Portal>;
+}
+
+export function PersonReviewTrigger({ person, event, role, busy, openRound, renderReview, row }: ReviewHeading & {
   row?: ReactNode; busy: boolean; openRound: () => boolean; renderReview: (close: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const changeOpen = (next: boolean) => {
     if (!busy && (!next || !openRound())) setOpen(next);
   };
-  return <Dialog open={open} onOpenChange={changeOpen}>
-    <DialogTrigger asChild><button type="button" aria-label={person} className={row ? 'flex min-h-12 w-full items-center justify-between gap-3 py-2 text-left hover:bg-[var(--nodu-accent-soft)]'
-      : 'min-h-11 rounded-md text-left hover:underline'}>{row ?? person}</button></DialogTrigger>
-    {open && <TimelogReviewContent person={person} event={event} dismiss={() => changeOpen(false)}>{renderReview(() => setOpen(false))}</TimelogReviewContent>}
-  </Dialog>;
+  return <Dialog.Root open={open} onOpenChange={changeOpen}>
+    <Dialog.Trigger asChild><button type="button" aria-label={person} className={row ? 'flex min-h-12 w-full items-center justify-between gap-3 py-2 text-left hover:bg-[var(--nodu-accent-soft)]'
+      : 'min-h-11 rounded-md text-left hover:underline'}>{row ?? person}</button></Dialog.Trigger>
+    {open && <TimelogReviewContent person={person} event={event} role={role} busy={busy} dismiss={() => changeOpen(false)}>{renderReview(() => setOpen(false))}</TimelogReviewContent>}
+  </Dialog.Root>;
 }
 
-export function TimelogReviewDetails({ report, event, rate, role, busy, canReadCrewNote, onEdit, onApprove, onReturn, children }: {
-  report: Timelog; event: Event; rate?: number; role: Role; busy: boolean; canReadCrewNote?: boolean;
+type ReviewAction = { label: string; run: MouseEventHandler<HTMLButtonElement>; disabled?: boolean };
+
+export function ReviewActions({ approve, edit, sendBack }: { approve?: ReviewAction; edit?: ReviewAction; sendBack?: ReviewAction }) {
+  if (!(approve || edit || sendBack)) return null;
+  return <footer className="report-actions"><div>
+    {approve && <button type="button" className="report-approve" disabled={approve.disabled} onClick={approve.run}><Check size={15} />{approve.label}</button>}
+    {(edit || sendBack) && <div className="report-secondary">
+      {edit && <button type="button" disabled={edit.disabled} onClick={edit.run}><Pencil size={15} />{edit.label}</button>}
+      {sendBack && <button type="button" disabled={sendBack.disabled} onClick={sendBack.run}><Undo2 size={15} />{sendBack.label}</button>}
+    </div>}
+  </div></footer>;
+}
+
+export function TimelogReviewDetails({ person, report, event, rate, role, busy, canReadCrewNote, onEdit, onApprove, onReturn, children }: {
+  person: string; report: Timelog; event: Event; rate?: number; role: Role; busy: boolean; canReadCrewNote?: boolean;
   onEdit?: () => void; onApprove?: () => void; onReturn?: () => void; children?: ReactNode;
 }) {
   return <>
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <span className="text-sm">{timelogPeriod(report)}</span><StatusBadge status={report.status} />
-    </div>
-    {children}
-    <TimelogCorrectionNotice report={report} />
-    <ManagerReportSummary report={report} event={event} rate={rate} showNote={canSeeTimelogNote(role) || Boolean(canReadCrewNote)} />
-    {(onEdit || onReturn || onApprove) && <DialogFooter className="sticky bottom-0 mt-auto flex-wrap border-t border-[var(--nodu-border)] bg-[var(--nodu-paper-strong)] py-3">
-      {onEdit && <Button variant="outline" disabled={busy} onClick={onEdit}>Upravit výkaz</Button>}
-      {onReturn && <Button variant="outline" disabled={busy} onClick={onReturn}>Vrátit k opravě</Button>}
-      {onApprove && <Button disabled={busy} onClick={onApprove}>{role === 'crewhead' ? 'Schválit a poslat COO' : 'Schválit výkaz'}</Button>}
-    </DialogFooter>}
+    <div className="report-scroll"><div className="report-body">
+      <ReviewPersonCard person={person} scope={event.name} reports={[report]} status={report.status} actionable={Boolean(onApprove || onReturn)} />
+      <TimelogCorrectionNotice report={report} />
+      <ManagerReportSummary report={report} event={event} rate={rate} showNote={canSeeTimelogNote(role) || Boolean(canReadCrewNote)} />
+      {children}
+    </div></div>
+    <ReviewActions approve={onApprove && { label: role === 'crewhead' ? 'Schválit a poslat COO' : 'Schválit výkaz', run: onApprove, disabled: busy }}
+      edit={onEdit && { label: 'Upravit výkaz', run: onEdit, disabled: busy }}
+      sendBack={onReturn && { label: 'Vrátit k opravě', run: onReturn, disabled: busy }} />
   </>;
 }

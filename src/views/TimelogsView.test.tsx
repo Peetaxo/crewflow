@@ -359,7 +359,7 @@ describe('TimelogsView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Otevřít akci Ploom Chodov' }));
     expect(screen.getByRole('button', { name: /Stáhnout rozpis hodin/ })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Lidé' }));
-    expect(screen.getByText(/Schválené výkazy \(1\)/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Schválené výkazy (1)' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Dny' }));
     expect(screen.getByRole('button', { name: 'Stáhnout rozpis hodin' })).toBeInTheDocument();
   });
@@ -650,12 +650,66 @@ describe('TimelogsView', () => {
 
     render(<TimelogsView />);
 
-    expect(screen.getByRole('button', { name: /Filtr výkazů: Vše, 2/ })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Koncepty 2' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { name: 'Schvalování' })).toHaveLength(1);
+    await waitFor(() => expect(screen.getByText('Akce, u kterých schvaluji hodiny')).toBeVisible());
+    expect(screen.getByRole('combobox', { name: 'Seskupení výkazů' })).toHaveValue('people');
+    const status = screen.getByRole('combobox', { name: 'Stav výkazů' });
+    expect(within(status).getByRole('option', { name: 'Koncepty (2)' })).toBeInTheDocument();
+    fireEvent.change(status, { target: { value: 'draft' } });
+    expect(mockContext.setTimelogFilter).toHaveBeenCalledWith('draft');
+    fireEvent.click(screen.getByRole('button', { name: /Období výkazů:/ }));
+    expect(screen.getByRole('button', { name: 'duben 2026' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Předchozí měsíc výkazů' }));
+    expect(screen.getByRole('button', { name: 'březen 2026' })).toBeVisible();
+  });
 
-    fireEvent.click(screen.getByRole('button', { name: /Filtr výkazů: Vše, 2/ }));
+  it('keeps six actionable events compact and opens the selected detail without queue controls', async () => {
+    mobileMockState.isMobile = true;
+    mockExternalApprovalModules();
+    const manyEvents = Array.from({ length: 6 }, (_, index) => ({
+      ...events[1], id: index + 10, name: 'Akce ' + (index + 1), job: 'DEMO-' + index,
+    }));
+    const reports = manyEvents.map((event, index) => ({ ...pendingCrewheadTimelogs[0], id: index + 10, eid: event.id }));
+    vi.doMock('../context/useAppContext', () => ({ useAppContext: () => ({ ...mockContext, timelogFilter: 'inbox' }) }));
+    vi.doMock('../app/providers/useAuth', () => ({ useAuth: () => ({ currentProfileId: 'manager' }) }));
+    vi.doMock('../features/events/queries/useEventsQuery', () => ({ useEventsQuery: () => ({ data: manyEvents }) }));
+    vi.doMock('../features/timelogs/queries/useTimelogsQuery', () => ({ useTimelogsQuery: () => ({ data: reports }) }));
+    vi.doMock('../features/timelogs/services/timelogs.service', () => ({ getTimelogDependencies: () => ({ contractors, events: manyEvents }) }));
+    const { default: TimelogsView } = await import('./TimelogsView');
+    render(<TimelogsView />);
+    expect(screen.getByRole('button', { name: 'Čeká na mě (6)', pressed: true })).toBeInTheDocument();
+    expect(screen.getByText('6 akcí')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /^Otevřít akci / })).toHaveLength(6);
+    openEvent('Akce 3');
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Zobrazení výkazů' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Akce 3' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Zpět na schvalování' }));
+    expect(screen.getByRole('searchbox')).toBeInTheDocument();
+  });
 
-    expect(screen.getByRole('button', { name: 'Koncepty 2' })).toBeInTheDocument();
+  it('keeps outstanding mobile archive rows visible and expands the older approved reports', async () => {
+    mobileMockState.isMobile = true;
+    mockExternalApprovalModules();
+    const reports = [pendingCrewheadTimelogs[0], ...Array.from({ length: 4 }, (_, i) => ({
+      ...timelogs[1], id: i + 20, eid: 1, status: 'approved',
+    }))];
+    vi.doMock('../context/useAppContext', () => ({ useAppContext: () => mockContext }));
+    vi.doMock('../app/providers/useAuth', () => ({ useAuth: () => ({ currentProfileId: 'manager' }) }));
+    vi.doMock('../features/timelogs/queries/useTimelogsQuery', () => ({ useTimelogsQuery: () => ({ data: reports }) }));
+    vi.doMock('../features/timelogs/services/timelogs.service', () => ({ getTimelogDependencies: () => ({ contractors, events }) }));
+    const { default: TimelogsView } = await import('./TimelogsView');
+    render(<TimelogsView />);
+    const group = within(screen.getByRole('region', { name: events[0].name }));
+    expect(group.getByText('5 výkazů')).toBeInTheDocument();
+    expect(group.getByText('Čeká na CH · 20. 4.')).toBeInTheDocument();
+    expect(group.getAllByRole('button', { name: 'Crew Two' })).toHaveLength(1);
+    fireEvent.click(group.getByRole('button', { name: 'Další 3 schválené výkazy', expanded: false }));
+    expect(group.getAllByRole('button', { name: 'Crew Two' })).toHaveLength(4);
+    fireEvent.click(group.getByRole('button', { name: 'Crew One' }));
+    const dialog = screen.getByRole('dialog', { name: 'Kontrola výkazu' });
+    expect(within(dialog).getByText('CH')).toBeInTheDocument();
+    expect(within(dialog).getByText('Crew One')).toBeInTheDocument();
   });
 
   it('keeps mobile event-group timelog cards focused on the crew report details', async () => {
@@ -686,6 +740,7 @@ describe('TimelogsView', () => {
 
     render(<TimelogsView />);
 
+    fireEvent.change(screen.getByRole('combobox', { name: 'Seskupení výkazů' }), { target: { value: 'event' } });
     expect(screen.getAllByText('Ploom Chodov')).toHaveLength(1);
     expect(screen.getByText('2 výkazy')).toBeInTheDocument();
     expect(screen.queryByText(/Praha ·/)).not.toBeInTheDocument();

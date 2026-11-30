@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { FileDown } from 'lucide-react';
+import { Download, FileDown } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '../../../components/ui/button';
 import { appDataSource } from '../../../lib/app-config';
@@ -9,7 +9,11 @@ import { hasRemoteEventHours, loadRemoteEventHours } from '../services/load-even
 
 type Detail = EventHoursInput & { event: EventHoursInput['event'] & { supabaseId?: string } };
 
-export function EventHoursExportButton({ detail, availabilityFromDetail = false }: { detail: Detail; availabilityFromDetail?: boolean }) {
+export function EventHoursExportButton({ detail, availabilityFromDetail = false, compact = false }: {
+  detail: Detail;
+  availabilityFromDetail?: boolean;
+  compact?: boolean;
+}) {
   const { event, timelogs } = detail;
   const { supabaseId } = event;
   const remote = appDataSource === 'supabase';
@@ -66,12 +70,15 @@ export function EventHoursExportButton({ detail, availabilityFromDetail = false 
   };
 
   const available = availability === 'available';
+  const Icon = compact ? Download : FileDown;
   return <>
     <Button type="button" variant="secondary" size="sm" onClick={exportHours}
-      className="border-[color:rgb(var(--nodu-accent-rgb)/0.2)] font-semibold text-[color:var(--nodu-text)] [&_svg]:text-[color:var(--nodu-accent)]"
+      aria-label={compact ? 'Stáhnout rozpis hodin v Excelu' : undefined}
+      className={compact ? 'min-h-11 gap-1.5 rounded-xl border border-[var(--nodu-border)] bg-[var(--nodu-surface)] px-3 text-xs font-semibold text-[var(--nodu-text)] shadow-none'
+        : 'border-[color:rgb(var(--nodu-accent-rgb)/0.2)] font-semibold text-[color:var(--nodu-text)] [&_svg]:text-[color:var(--nodu-accent)]'}
       disabled={busy || !available} aria-busy={busy}
       title={available ? 'Stáhnout aktuální stav výkazů a schválené hodiny v Excelu' : 'Rozpis bude dostupný po odevzdání prvního výkazu.'}>
-      <FileDown size={16} aria-hidden="true" />{busy ? 'Připravuji rozpis…' : 'Stáhnout rozpis hodin'}
+      <Icon size={16} aria-hidden="true" />{compact ? 'Excel' : busy ? 'Připravuji rozpis…' : 'Stáhnout rozpis hodin'}
     </Button>
     {remote && availability === 'failed' && <Button type="button" variant="ghost" size="sm"
       onClick={() => setRetry(value => value + 1)}>Znovu ověřit výkazy</Button>}

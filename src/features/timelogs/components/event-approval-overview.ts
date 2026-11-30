@@ -35,12 +35,12 @@ const timestamp = (value?: string | null) => value ? Date.parse(value) : NaN;
 
 export function eventReportRows(reports: Timelog[], visible: Timelog[], actionableIds: ReadonlySet<number>,
   name: (report: Timelog) => string, includeHistory: boolean) {
-  let firstApproval = Infinity;
+  let lastApproval = -Infinity;
   for (const report of reports) {
     if (!hasApprovedHours(report)) continue;
     const active = getActiveTimelogApproval(report);
     const approvedAt = timestamp(report.approvedAt ?? (active?.status === 'approved' ? active.resolvedAt : null));
-    if (Number.isFinite(approvedAt)) firstApproval = Math.min(firstApproval, approvedAt);
+    if (Number.isFinite(approvedAt)) lastApproval = Math.max(lastApproval, approvedAt);
   }
   const selected = new Map(visible.map(report => [report.id, report]));
   if (includeHistory) {
@@ -56,7 +56,7 @@ export function eventReportRows(reports: Timelog[], visible: Timelog[], actionab
     else if (report.status === 'draft' || report.status === 'rejected') bucket = 'unfinished';
     const active = report.status === 'pending_coo' ? getActiveTimelogApproval(report) : null;
     const entered = timestamp(active?.status === 'pending' ? active.requestedAt : report.submittedAt);
-    return { report, bucket, name: name(report), newInQueue: bucket === 'mine' && entered > firstApproval };
+    return { report, bucket, name: name(report), newInQueue: bucket === 'mine' && Number.isFinite(lastApproval) && entered > lastApproval };
   }).sort((a, b) => priority[a.bucket] - priority[b.bucket] || Number(b.newInQueue) - Number(a.newInQueue)
     || a.name.localeCompare(b.name, 'cs', { numeric: true }) || a.report.id - b.report.id);
 }
@@ -109,5 +109,5 @@ export function eventApprovalDays(rows: ReportRow[], reports: Timelog[]): Approv
     day.rows.sort((a, b) => positions.get(a.report.id)! - positions.get(b.report.id)!);
   }
   return visibleDays.sort((a, b) => b.newInQueue - a.newInQueue || b.pending - a.pending
-    || Number(a.allApproved) - Number(b.allApproved) || Number(!a.date) - Number(!b.date) || a.date.localeCompare(b.date));
+    || Number(a.allApproved) - Number(b.allApproved) || Number(!a.date) - Number(!b.date) || b.date.localeCompare(a.date));
 }

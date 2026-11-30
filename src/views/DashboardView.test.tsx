@@ -353,8 +353,8 @@ describe('DashboardView', () => {
     const { review } = await openSecondReport(role, mobile);
     expect(review.getByText(/Alex Novak/)).toBeVisible();
     expect(review.getByText(/Old understaffed event/)).toBeVisible();
-    expect(review.getByText('09:00 - 13:00')).toBeVisible();
-    expect(review.queryByText('08:00 - 16:00')).not.toBeInTheDocument();
+    expect(review.getByText('09:00–13:00')).toBeVisible();
+    expect(review.queryByText('08:00–16:00')).not.toBeInTheDocument();
     expect(review.queryByRole('textbox')).not.toBeInTheDocument();
     if (role === 'coo') {
       expect(review.queryByText('Kontrola kabeláže')).not.toBeInTheDocument();
@@ -422,7 +422,7 @@ describe('DashboardView', () => {
     rerender(<DashboardView />);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Alex Novak.*Old understaffed event/ }));
-    expect(within(screen.getByRole('dialog')).getByText('09:00 - 15:00')).toBeVisible();
+    expect(within(screen.getByRole('dialog')).getByText('09:00–15:00')).toBeVisible();
     expect(updateTimelogStatuses).not.toHaveBeenCalled();
   });
 

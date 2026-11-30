@@ -72,8 +72,8 @@ export default function DashboardApprovalRow({ timelog, event, contractor, isMob
           {!isMobile && <span aria-hidden="true" className="nodu-dashboard-action"><ChevronRight size={14} /></span>}
         </button>
       </DialogTrigger>
-      {reviewed && <TimelogReviewContent person={contractor.name} event={event} dismiss={() => changeOpen(false)}>
-        <TimelogReviewDetails report={reviewed} event={event} role={role} busy={actions.isPending}
+      {reviewed && <TimelogReviewContent person={contractor.name} event={event} role={role} busy={actions.isPending} dismiss={() => changeOpen(false)}>
+        <TimelogReviewDetails person={contractor.name} report={reviewed} event={event} role={role} busy={actions.isPending}
           rate={contractor.hasKnownRate === false ? undefined : contractor.rate}
           onEdit={canEditTimelog(reviewed, role, currentProfileId, event) ? () => { setReviewed(null); setEditingTimelog(reviewed); } : undefined}
           onReturn={() => actions.execute([reviewed.id], 'rej')}

@@ -85,9 +85,35 @@ describe('shared evidence modal composition', () => {
     const value = data(); value.context.timelogs.forEach((t) => { t.status = 'pending_coo'; });
     value.context.activeRound = { id: id(40), workflowId: id(10), contractorProfileId: id(3), status: 'pending_coo',
       eventIds: value.context.eventIds, timelogIds: value.context.timelogs.map((t) => t.supabaseId!), note: '', updatedAt: time };
-    setup(value, 'coo'); expect(screen.getAllByRole('textbox').filter((e) => e.getAttribute('aria-label')?.startsWith('Hodiny')).every((e) => (e as HTMLInputElement).disabled)).toBe(true);
+    setup(value, 'coo'); expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.getAllByRole('table')).toHaveLength(2);
     expect(screen.queryByRole('button', { name: /úpravy/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Schválit celé kolo' })).toBeDisabled(); // Missing frozen targeted approval is not approval authority.
+  });
+  it('opens the same person review for a single round and cancels a return without changing the report', () => {
+    const value = data();
+    const report = value.context.timelogs[0];
+    report.status = 'pending_ch';
+    value.events = value.events.slice(0, 1);
+    value.context.timelogs = [report];
+    value.context.workflowId = null;
+    value.context.eventIds = [id(31)];
+    value.context.activeRound = { id: id(40), workflowId: null, contractorProfileId: id(3), status: 'pending_ch',
+      eventIds: [id(31)], timelogIds: [report.supabaseId!], note: '', updatedAt: time };
+    const h = setup(value, 'crewhead');
+    const review = within(screen.getByRole('dialog', { name: 'Kontrola výkazu' }));
+    expect(review.getByRole('heading', { name: 'Jan Crew' })).toBeVisible();
+    expect(review.getByText('1 den · 1 úsek')).toBeVisible();
+    expect(review.getByRole('button', { name: 'Schválit a poslat COO' })).toBeEnabled();
+    expect(review.queryByRole('textbox')).toBeNull();
+    fireEvent.click(review.getByRole('button', { name: 'Vrátit k opravě' }));
+    const reason = within(screen.getByRole('dialog', { name: 'Vrátit k opravě' }));
+    expect(reason.getByRole('button', { name: 'Vrátit k opravě' })).toBeDisabled();
+    fireEvent.click(reason.getByRole('button', { name: 'Zrušit' }));
+    expect(review.getByRole('button', { name: 'Upravit výkaz' })).toBeVisible();
+    expect(h.write).not.toHaveBeenCalled();
+    fireEvent.click(review.getByRole('button', { name: 'Zavřít kontrolu výkazu' }));
+    expect(h.close).toHaveBeenCalledOnce();
   });
   it('requires both reason and affected section for a CH return', async () => {
     const value = data(); value.context.timelogs.forEach((t) => { t.status = 'pending_ch'; });

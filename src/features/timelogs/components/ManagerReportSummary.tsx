@@ -1,36 +1,79 @@
+import { ChevronDown } from 'lucide-react';
 import { MEAL_CONFIG, PHASE_CONFIG } from '../../../constants';
 import { KM_RATE } from '../../../data';
 import type { Event, Timelog } from '../../../types';
 import { calculateDayHours, calculateMealAllowance, calculateTotalHours, normalizeMealSelection } from '../../../utils';
+import { getTimelogStatusLabel } from '../services/timelog-status-labels';
 import { displayTimelogHours, displayTimelogMoney } from './timelog-summary-format';
 
+const dateLabel = new Intl.DateTimeFormat('cs-CZ', { day: 'numeric', month: 'long' });
+const rowDate = new Intl.DateTimeFormat('cs-CZ', { weekday: 'short', day: 'numeric', month: 'numeric' });
+const parseDay = (date: string) => new Date(date + 'T12:00:00');
+
+function periodLabel(dates: string[]) {
+  if (!dates.length) return 'Termín není vyplněný';
+  const first = parseDay(dates[0]);
+  const last = parseDay(dates[dates.length - 1]);
+  if (dates.length === 1) return dateLabel.format(first);
+  if (first.getFullYear() !== last.getFullYear()) return `${first.toLocaleDateString('cs-CZ')} – ${last.toLocaleDateString('cs-CZ')}`;
+  const start = first.getMonth() === last.getMonth() ? `${first.getDate()}.` : dateLabel.format(first);
+  return `${start}–${dateLabel.format(last)}`;
+}
+
+function countLabel(n: number, one: string, few: string, many: string) {
+  return `${n} ${n === 1 ? one : n > 1 && n < 5 ? few : many}`;
+}
+
+export function ReviewPersonCard({ person, reports, scope, status, actionable }: {
+  person: string; reports: Timelog[]; scope: string; status?: Timelog['status']; actionable: boolean;
+}) {
+  const days = reports.flatMap(report => report.days);
+  const dates = [...new Set(days.map(day => day.d).filter(date => Number.isFinite(+parseDay(date))))].sort();
+  const label = status && (actionable ? 'Ke kontrole' : getTimelogStatusLabel(status));
+  return <header className="report-person">
+    <div className="report-person-line"><h2>{person}</h2>{label && <span className="report-person-status">{label}</span>}</div>
+    <p>{scope} · {periodLabel(dates)}</p>
+    <div className="report-person-line">
+      <span>{countLabel(dates.length, 'den', 'dny', 'dní')} · {countLabel(days.length, 'úsek', 'úseky', 'úseků')}</span>
+      <strong>{displayTimelogHours(calculateTotalHours(days))}</strong>
+    </div>
+  </header>;
+}
+
 export function ManagerReportSummary({ report, event, rate, showNote }: { report: Timelog; event: Event; rate?: number; showNote: boolean }) {
-  const days = [...report.days].sort((a,b) => a.d.localeCompare(b.d) || a.f.localeCompare(b.f));
+  const days = [...report.days].sort((a, b) => a.d.localeCompare(b.d) || a.f.localeCompare(b.f));
   const hours = calculateTotalHours(days);
   const travel = report.km * KM_RATE;
   const meals = calculateMealAllowance(days, { enabled: Boolean(event.mealAllowanceEnabled) });
-  const money = rate === undefined ? null : hours * rate + travel + meals;
-  return <section aria-label="Souhrn hodin" className="space-y-4 text-sm">
-    <div className="flex justify-between gap-2 rounded-xl bg-[var(--nodu-accent-soft)] p-3">
-      <span>{new Set(days.map(day => day.d)).size} dní · {days.length} úseků</span><strong>{displayTimelogHours(hours)}</strong></div>
-    <table className="w-full border-collapse text-left text-xs sm:text-sm"><thead className="text-[var(--nodu-text-soft)]">
-      <tr>{['Den','Od–do','Fáze','Hodiny'].map(label => <th scope="col" className="py-2 last:text-right" key={label}>{label}</th>)}</tr></thead>
-      <tbody>{days.map((day,i) => <tr key={day.id ?? i} className="border-t border-[var(--nodu-border)]">
-        <td className="py-2">{days[i - 1]?.d === day.d ? '↳' : new Date(day.d + 'T12:00:00').toLocaleDateString('cs-CZ',{weekday:'short',day:'numeric',month:'numeric'})}</td>
-        <td className="font-medium tabular-nums">{day.f} - {day.t}</td><td>{PHASE_CONFIG.find(p => p.type === day.type)?.label}</td>
-        <td className="text-right tabular-nums">{displayTimelogHours(calculateDayHours(day.f,day.t))}</td>
-      </tr>)}</tbody></table>
-    <p className="border-t border-[var(--nodu-border)] pt-3 text-xs">
-      {rate !== undefined && <>Práce {displayTimelogMoney(hours * rate)} · </>}Cesta {displayTimelogMoney(travel)} · Jídlo {displayTimelogMoney(meals)}</p>
-    {money !== null && <p className="flex justify-between gap-2 font-semibold"><span>Celkem včetně náhrad</span><span>{displayTimelogMoney(money)}</span></p>}
-    <details><summary className="cursor-pointer py-2 font-medium">Poznámka crew a podklady</summary>
-      <div className="space-y-1 border-t border-[var(--nodu-border)] py-2">
-        {showNote && report.note && <p className="whitespace-pre-wrap">{report.note}</p>}
+  const total = rate === undefined ? null : hours * rate + travel + meals;
+  const costs = [
+    rate !== undefined && (travel || meals ? `Práce ${displayTimelogMoney(hours * rate)}` : `${displayTimelogHours(hours)} × ${displayTimelogMoney(rate)}/h`),
+    travel > 0 && `Cesta ${displayTimelogMoney(travel)}`,
+    meals > 0 && `Jídlo ${displayTimelogMoney(meals)}`,
+  ].filter(Boolean);
+  const notes = days.flatMap(day => {
+    const mealLabels = event.mealAllowanceEnabled ? normalizeMealSelection(day).map(m => MEAL_CONFIG.find(item => item.type === m)?.label).join(', ') : '';
+    const text = [mealLabels, showNote && day.note].filter(Boolean).join(' · ');
+    return text ? [`${day.d} · ${day.f}–${day.t} · ${text}`] : [];
+  });
+  return <section aria-label="Souhrn hodin" className="report-summary">
+    <table><thead><tr>{['Den', 'Od–do', 'Fáze', 'Hodiny'].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
+      <tbody>{days.map((day, index) => {
+        const date = parseDay(day.d);
+        const label = Number.isFinite(+date) ? rowDate.format(date) : '—';
+        return <tr key={day.id ?? index}>
+          <td>{index > 0 && days[index - 1].d === day.d ? <><span aria-hidden="true">↳</span><span className="sr-only">{label}</span></> : label}</td>
+          <td>{day.f}–{day.t}</td><td>{PHASE_CONFIG.find(phase => phase.type === day.type)?.label ?? '—'}</td>
+          <td>{displayTimelogHours(calculateDayHours(day.f, day.t))}</td>
+        </tr>;
+      })}</tbody></table>
+    {costs.length > 0 && <p className="report-costs">{costs.join('  ·  ')}</p>}
+    {total !== null && <p className="report-price"><span>Celkem včetně náhrad</span><strong>{displayTimelogMoney(total)}</strong></p>}
+    <details className="report-notes"><summary>Poznámka crew a podklady<ChevronDown size={15} aria-hidden="true" /></summary>
+      <div>{showNote && report.note && <p>{report.note}</p>}
         {report.km > 0 && <p>Cestovné · {report.km} km</p>}
-        {days.map((day,i) => {
-          const mealLabels = event.mealAllowanceEnabled ? normalizeMealSelection(day).map(m => MEAL_CONFIG.find(item => item.type === m)?.label).join(', ') : '';
-          return (mealLabels || showNote && day.note) && <p key={day.id ?? i}>{day.d} · {day.f}–{day.t} · {[mealLabels, showNote && day.note].filter(Boolean).join(' · ')}</p>;
-        })}
+        {notes.map((text, index) => <p key={index}>{text}</p>)}
+        {!notes.length && !report.km && !(showNote && report.note) && <p>Žádné další podklady.</p>}
       </div>
     </details>
   </section>;

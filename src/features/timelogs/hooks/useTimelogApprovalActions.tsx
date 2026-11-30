@@ -8,12 +8,12 @@ import { toast } from 'sonner';
 import { Button } from '../../../components/ui/button';
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '../../../components/ui/dialog';
+import { ApprovalStepDialogContent } from '../components/ApprovalStepDialogContent';
 import type { Timelog } from '../../../types';
 import {
   updateTimelogStatuses,
@@ -211,10 +211,11 @@ export const useTimelogApprovalActions = ({
 
   const dialog = (<>
     {quoteRequest && activation.active && <Dialog open onOpenChange={(open) => { if (!open && !isPending) setQuoteRequest(null); }}>
-      <DialogContent overlayClassName="z-[100]" className="z-[101] max-h-[90dvh] max-w-3xl overflow-y-auto">
+      <ApprovalStepDialogContent onBack={() => setQuoteRequest(null)} busy={isPending}
+        overlayClassName="z-[100]" className="z-[101] max-h-[90dvh] max-w-3xl overflow-y-auto">
         <DialogHeader><DialogTitle>Schválení výkazů a fakturačního podkladu</DialogTitle><DialogDescription>Finální serverový náhled.</DialogDescription></DialogHeader>
         <BillingApprovalPreview timelogIds={quoteRequest.targets.map((t) => t.id)} onApprove={approveQuote} onCancel={() => setQuoteRequest(null)} onStale={() => { setQuoteRequest(null); void fetchTimelogsSnapshot().catch(() => {}); }} />
-      </DialogContent>
+      </ApprovalStepDialogContent>
     </Dialog>}
     <Dialog
       open={Boolean(returnRequest)}
@@ -222,7 +223,7 @@ export const useTimelogApprovalActions = ({
         if (!open) closeDialog();
       }}
     >
-      <DialogContent
+      <ApprovalStepDialogContent onBack={closeDialog} busy={isPending}
         overlayClassName="z-[100]"
         className="z-[101] max-w-md"
         aria-busy={isPending || undefined}
@@ -265,7 +266,7 @@ export const useTimelogApprovalActions = ({
             {isPending ? 'Vracím…' : confirmLabel}
           </Button>
         </DialogFooter>
-      </DialogContent>
+      </ApprovalStepDialogContent>
     </Dialog>
   </>);
 

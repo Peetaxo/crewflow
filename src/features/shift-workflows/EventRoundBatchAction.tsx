@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
+import { ArrowRight, Check } from 'lucide-react';
 import { Button } from '../../components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../../components/ui/dialog';
+import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../../components/ui/dialog';
+import { ApprovalStepDialogContent } from '../timelogs/components/ApprovalStepDialogContent';
 import type { Event, Timelog } from '../../types';
 import { BillingFinancePreview } from '../invoice-billing/BillingFinancePreview';
 import { formatBillingHours, formatBillingMoney } from '../invoice-billing/contract';
@@ -111,7 +113,7 @@ function BatchDialog({ selection, onClose, disabled }: {
     onClose();
   };
   return <Dialog open onOpenChange={open => { if (!open) void close(); }}>
-    <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
+    <ApprovalStepDialogContent onBack={() => void close()} busy={phase === 'writing'} className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
       <DialogHeader><DialogTitle>{approve ? 'Schválení k proplacení' : 'Předání výkazů COO'}</DialogTitle>
         <DialogDescription>{selection.event.name}{items.length > 0 && ` · Počet vybraných výkazů: ${total}`}</DialogDescription></DialogHeader>
       {!contextValid ? <p role="alert">Přístup k výkazům se změnil. Otevřete výběr znovu.</p> : <>
@@ -136,15 +138,16 @@ function BatchDialog({ selection, onClose, disabled }: {
           <Button disabled={disabled} onClick={() => void save()}>{phase === 'retry' ? 'Opakovat nepotvrzený krok a pokračovat'
             : approve ? 'Potvrdit schválení k proplacení' : 'Potvrdit předání COO'}</Button>}
       </DialogFooter>
-    </DialogContent>
+    </ApprovalStepDialogContent>
   </Dialog>;
 }
 
 export function EventRoundBatchAction(props: EventRoundBatchProps) {
   const [selection, setSelection] = useState<EventRoundBatchProps | null>(null);
+  const Icon = props.entries[0]?.group.round.status === 'pending_coo' ? Check : ArrowRight;
   return <>{props.entries.length > 0 ? <Button size="sm" className="min-h-11" disabled={props.disabled || Boolean(selection)}
     onClick={() => setSelection({ ...props, entries: structuredClone(props.entries), legacyEntries: structuredClone(props.legacyEntries) })}>
-    {props.label}</Button> : !selection && props.legacyOnlyAction}
+    <Icon size={16} aria-hidden="true" />{props.label}</Button> : !selection && props.legacyOnlyAction}
     {selection && <BatchDialog selection={selection} onClose={() => setSelection(null)} disabled={props.disabled} />}
   </>;
 }

@@ -290,8 +290,9 @@ describe('DashboardView', () => {
     render(<DashboardView />);
 
     expect(screen.getByText('2 výkazy')).toBeInTheDocument();
-    const approvalSection = screen.getByRole('heading', { name: 'Schvalování' }).closest('section');
-    expect(within(approvalSection as HTMLElement).getAllByRole('button')).toHaveLength(3);
+    const approvalSection = screen.getByRole('region', { name: 'Rychlý stav' });
+    fireEvent.click(within(approvalSection).getByText('Rychlá kontrola výkazů'));
+    expect(within(approvalSection).getAllByRole('button')).toHaveLength(3);
   });
 
   it('renders the dashboard with semantic nodu helpers instead of light-only surface utilities', async () => {
@@ -341,6 +342,7 @@ describe('DashboardView', () => {
       { ...defaultMockTimelogs[0], ...identity, id: 2, eid: 102, status, approvals, days: [{ d: '2026-01-10', f: '09:00', t: '13:00' }] },
     ];
     const view = render(<DashboardView />);
+    if (mobile) fireEvent.click(screen.getByText('Rychlá kontrola výkazů'));
     fireEvent.click(screen.getByRole('button', { name: /Alex Novak.*Old understaffed event/ }));
     expect(mockAppContext.setEditingTimelog).not.toHaveBeenCalled();
     expect(updateTimelogStatuses).not.toHaveBeenCalled();
@@ -455,6 +457,8 @@ describe('DashboardView', () => {
     );
 
     expect(container.querySelector('.nodu-management-overview-mobile')).not.toBeNull();
+    expect(container.querySelector('.dashboard-priority-approval details')).not.toHaveAttribute('open');
+    expect(screen.queryByRole('heading', { name: 'Schvalování' })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Přehled' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Dashboard' })).not.toBeInTheDocument();
     expect(screen.getByText('1 výkaz')).toBeInTheDocument();

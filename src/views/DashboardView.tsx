@@ -323,6 +323,7 @@ const DashboardView = () => {
       openTab('events');
     };
     const openApprovals = (event?: Event) => {
+      setTimelogFilter('inbox');
       setApprovalEventId(event ? event.supabaseId ?? event.id : null);
       openTab('timelogs');
     };
@@ -338,7 +339,10 @@ const DashboardView = () => {
           eventQueueIds={eventQueueIds} openDay={openDay} openEvent={(event, date) => {
             if (date) setEventListDate(date);
             openEventDetail(event);
-          }} openApprovals={openApprovals} />
+          }} openApprovals={openApprovals}>
+          {sharedApprovals.cards(timelogs, inbox.rounds)}
+          {approvalRows}
+        </DashboardPriorities>
 
         {pendingCrewApplications.length > 0 && (
           <details className="dashboard-priority-disclosure">
@@ -409,18 +413,6 @@ const DashboardView = () => {
           )}
           </section>
         </details>
-        {(inbox.count > 0 || sharedApprovals.ready === false || !timelogsQuery.data) && <section className="nodu-management-overview-section">
-          <div className="nodu-management-overview-section-header">
-            <h2>Schvalování</h2>
-            <button type="button" onClick={() => { setApprovalEventId(null); openTab('timelogs'); }}>Otevřít schvalování</button>
-          </div>
-          <div className="nodu-management-overview-list">
-            {sharedApprovals.cards(timelogs, inbox.rounds)}
-            {approvalRows}
-
-          </div>
-        </section>}
-
         <section className="nodu-management-overview-strip" aria-label="Další stav">
           <div>
             <span>Faktury</span>

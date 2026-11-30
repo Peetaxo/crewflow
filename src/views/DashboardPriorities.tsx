@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { ArrowUpRight, ChevronRight } from 'lucide-react';
 import { endOfISOWeek, format, parseISO } from 'date-fns';
 import { cs } from 'date-fns/locale';
@@ -7,6 +8,7 @@ import { getOccurrenceSchedule } from '../features/events/components/event-occur
 import { eventReportRows } from '../features/timelogs/components/event-approval-overview';
 
 interface Props {
+  children?: ReactNode;
   now: Date;
   events: Event[];
   reportsByEvent: Map<Event, Timelog[]>;
@@ -23,7 +25,7 @@ const counted = (count: number, one: string, few: string, many: string) => `${co
 const dayNames = ['v neděli', 'v pondělí', 'v úterý', 've středu', 've čtvrtek', 'v pátek', 'v sobotu'];
 const eventKey = (event: Event) => event.supabaseId ?? event.id;
 
-export default function DashboardPriorities({ now, events, reportsByEvent, actionableIds, eventQueueIds, count, ready, openApprovals, openDay, openEvent }: Props) {
+export default function DashboardPriorities({ now, events, reportsByEvent, actionableIds, eventQueueIds, count, ready, openApprovals, openDay, openEvent, children }: Props) {
   const today = format(now, 'yyyy-MM-dd');
   const weekEnd = format(endOfISOWeek(now), 'yyyy-MM-dd');
   const upcoming = events.filter(event => event.endDate >= today && event.startDate && event.endDate >= event.startDate);
@@ -52,14 +54,18 @@ export default function DashboardPriorities({ now, events, reportsByEvent, actio
 
   return <>
     <section className="dashboard-priority-approval" aria-label="Rychlý stav">
-      <button type="button" className="dashboard-priority-title" onClick={() => openApprovals()}>
+      <button type="button" className="dashboard-priority-title" aria-label="Otevřít schvalování" aria-describedby="dashboard-approval-count" onClick={() => openApprovals()}>
         <span>Schvalování</span><ArrowUpRight size={18} aria-hidden />
-        <strong>{ready ? counted(count, 'výkaz', 'výkazy', 'výkazů') : 'Načítání…'}</strong>
-        {ready && <small>{pendingEventCount ? `${pendingEventCount === 1 ? 'V 1 akci' : `V ${pendingEventCount} akcích`} čeká na vás` : count ? 'Čeká na vás' : 'Fronta je prázdná'}</small>}
+        <strong id="dashboard-approval-count">{ready ? counted(count, 'výkaz', 'výkazy', 'výkazů') : 'Načítání…'}</strong>
+        {ready && <small>{pendingEventCount ? `${counted(pendingEventCount, 'akce', 'akce', 'akcí')} ke kontrole` : count ? 'Čeká na vás' : 'Fronta je prázdná'}</small>}
       </button>
       {lateEvents.map(({ event, late }) => <button type="button" className="dashboard-priority-late" key={eventKey(event)} onClick={() => openApprovals(event)} aria-label={`Nově odevzdané výkazy · ${event.name} · ${late}`}>
         <span>{counted(late, 'nový', 'nové', 'nových')}</span>{event.name}
       </button>)}
+      {count > 0 && children && <details className="dashboard-priority-people">
+        <summary>Rychlá kontrola výkazů</summary>
+        <div className="nodu-management-overview-list">{children}</div>
+      </details>}
     </section>
     <section className="dashboard-priority-card" aria-label="Nejbližší akce">
       <header><h2>{nextDate ? format(parseISO(nextDate), 'EEEE d. MMMM', { locale: cs }) : 'Nejbližší akce'}</h2>{nextDate && <small>{counted(day.length, 'akce', 'akce', 'akcí')}</small>}</header>

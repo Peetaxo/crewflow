@@ -49,6 +49,7 @@ describe('Crew overview and reports consistency', () => {
   it.each([true, false])('defaults to the same all-period report scope as the overview (mobile=%s)', mobile => {
     data.mobile = mobile;
     const overview = render(<MyShiftsView />);
+    fireEvent.click(screen.getByRole('button', { name: 'Všechny moje výkazy' }));
     const summary = screen.getByRole('region', { name: 'Výkazy' });
     expect(within(summary).getByText('Všechna období · počty výkazů')).toBeInTheDocument();
     expect(within(summary).getByRole('button', { name: 'Ve zpracování3' })).toBeInTheDocument();
@@ -83,6 +84,7 @@ describe('Crew overview and reports consistency', () => {
 
   it('shows approved, invoiced, and paid reports together in the explicitly labeled category', async () => {
     render(<MyShiftsView />);
+    fireEvent.click(screen.getByRole('button', { name: 'Všechny moje výkazy' }));
     const summary = within(screen.getByRole('region', { name: 'Výkazy' }));
     fireEvent.click(summary.getByRole('button', { name: 'Schválené, fakturované a zaplacené4' }));
     expect(await summary.findByText('Akce 4')).toBeInTheDocument();

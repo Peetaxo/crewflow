@@ -28,6 +28,7 @@ describe('shared evidence loader', () => {
     const read = vi.fn(async () => snapshot()); const signal = new AbortController().signal;
     const first = await loadShiftEvidenceData(scope, opened(), read, signal);
     const second = await loadShiftEvidenceData(scope, { ...opened(), ...reports[1] } as ReturnType<typeof opened>, read, signal);
+    expect(first.openedEventId).toBe(id(31)); expect(second.openedEventId).toBe(id(32));
     expect(first.context).toEqual(second.context); expect(first.context.eventIds).toEqual([id(31), id(32)]);
     expect(first.events.map((e) => e.supabaseId)).toEqual([id(31), id(32)]);
     expect(mocks.assignments).not.toHaveBeenCalled();

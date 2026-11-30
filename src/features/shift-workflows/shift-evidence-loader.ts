@@ -10,7 +10,7 @@ import { readShiftWorkflowManagerAssignments } from './shift-workflows.managemen
 import { resolveShiftWorkflowContext, type ShiftWorkflowContext } from './shift-workflows.model';
 
 export interface ShiftEvidenceData {
-  context: ShiftWorkflowContext; events: Event[]; contractor: Contractor; legacy: boolean;
+  context: ShiftWorkflowContext; events: Event[]; contractor: Contractor; legacy: boolean; openedEventId?: string;
 }
 
 /** Read-only preparation. Missing canonical reports are never manufactured. */
@@ -65,6 +65,6 @@ export async function loadShiftEvidenceData(scope: ShiftWorkflowScope, opened: T
     }
     visibleContext = { ...context, anchorEventId: eventIds[0], eventIds, timelogs: permitted };
   }
-  return { context: visibleContext, contractor: structuredClone(contractor),
+  return { context: visibleContext, openedEventId: anchor!, contractor: structuredClone(contractor),
     events: visibleContext.eventIds.map(id => events.find(event => event.supabaseId === id)!), legacy };
 }

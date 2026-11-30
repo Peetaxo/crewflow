@@ -40,7 +40,9 @@ export function ReviewPersonCard({ person, reports, scope, status, actionable }:
   </header>;
 }
 
-export function ManagerReportSummary({ report, event, rate, showNote }: { report: Timelog; event: Event; rate?: number; showNote: boolean }) {
+export function ManagerReportSummary({ report, event, rate, showNote, onEditDay }: {
+  report: Timelog; event: Event; rate?: number; showNote: boolean; onEditDay?: (date: string) => void;
+}) {
   const days = [...report.days].sort((a, b) => a.d.localeCompare(b.d) || a.f.localeCompare(b.f));
   const hours = calculateTotalHours(days);
   const travel = report.km * KM_RATE;
@@ -61,8 +63,9 @@ export function ManagerReportSummary({ report, event, rate, showNote }: { report
       <tbody>{days.map((day, index) => {
         const date = parseDay(day.d);
         const label = Number.isFinite(+date) ? rowDate.format(date) : '—';
-        return <tr key={day.id ?? index}>
-          <td>{index > 0 && days[index - 1].d === day.d ? <><span aria-hidden="true">↳</span><span className="sr-only">{label}</span></> : label}</td>
+        const dateCell = index > 0 && days[index - 1].d === day.d ? <><span aria-hidden="true">↳</span><span className="sr-only">{label}</span></> : label;
+        return <tr key={day.id ?? index} className={onEditDay ? 'report-editable-row' : undefined}>
+          <td>{onEditDay ? <button type="button" aria-label={`Upravit den ${label}, ${day.f}–${day.t}`} onClick={() => onEditDay(day.d)}>{dateCell}</button> : dateCell}</td>
           <td>{day.f}–{day.t}</td><td>{PHASE_CONFIG.find(phase => phase.type === day.type)?.label ?? '—'}</td>
           <td>{displayTimelogHours(calculateDayHours(day.f, day.t))}</td>
         </tr>;

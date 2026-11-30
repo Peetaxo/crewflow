@@ -1,10 +1,11 @@
 import React from 'react';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Event, Timelog, TimelogDay } from '../types';
+import type { Contractor, Event, Timelog, TimelogDay } from '../types';
 import MyShiftsView from './MyShiftsView';
 
-const data = vi.hoisted(() => ({ role: 'crew', events: [] as Event[], timelogs: [] as Timelog[] }));
+const data = vi.hoisted(() => ({ role: 'crew', searchQuery: '', events: [] as Event[], timelogs: [] as Timelog[], contractors: [] as Contractor[],
+  setCurrentTab: vi.fn(), setEditingTimelog: vi.fn(), setTimelogFilter: vi.fn(), setSelectedEventId: vi.fn(), setEventTab: vi.fn() }));
 vi.mock('../features/notifications/NotificationCenter', () => ({ NotificationBell: () => <button>Upozornění</button> }));
 
 vi.mock('../app/providers/useAuth', () => ({
@@ -14,30 +15,25 @@ vi.mock('../context/useAppContext', () => ({
   useAppContext: () => ({
     role: data.role,
     darkMode: false,
-    searchQuery: '',
-    setCurrentTab: vi.fn(),
-    setEditingTimelog: vi.fn(),
-    setEventTab: vi.fn(),
-    setSelectedEventId: vi.fn(),
-    setTimelogFilter: vi.fn(),
+    searchQuery: data.searchQuery,
+    setCurrentTab: data.setCurrentTab,
+    setEditingTimelog: data.setEditingTimelog,
+    setEventTab: data.setEventTab,
+    setSelectedEventId: data.setSelectedEventId,
+    setTimelogFilter: data.setTimelogFilter,
     setSettingsSection: vi.fn(),
   }),
 }));
 vi.mock('../features/events/queries/useEventsQuery', () => ({ useEventsQuery: () => ({ data: data.events }) }));
 vi.mock('../features/timelogs/queries/useTimelogsQuery', () => ({ useTimelogsQuery: () => ({ data: data.timelogs }) }));
 vi.mock('../features/crew/services/crew.service', () => ({
-  getContractors: () => [],
+  getContractors: () => data.contractors,
   subscribeToCrewChanges: () => () => undefined,
 }));
 vi.mock('../features/projects/services/projects.service', () => ({
   getProjects: () => [],
   subscribeToProjectChanges: () => () => undefined,
 }));
-vi.mock('recharts', async (importOriginal) => ({
-  ...await importOriginal<typeof import('recharts')>(),
-  ResponsiveContainer: () => null,
-}));
-
 const createEvent = (overrides: Partial<Event> = {}): Event => ({
   id: 1,
   supabaseId: `event-uuid-${overrides.id ?? 1}`,
@@ -69,6 +65,9 @@ const createTimelog = (eid: number, days: TimelogDay[]): Timelog => ({
 describe('MyShiftsView next shift', () => {
   beforeEach(() => {
     data.role = 'crew';
+    data.searchQuery = '';
+    data.contractors = [];
+    vi.clearAllMocks();
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2999, 3, 20, 0, 30));
     data.events = [createEvent()];
@@ -97,7 +96,7 @@ describe('MyShiftsView next shift', () => {
 
     const next = screen.getByRole('region', { name: 'Druhá akce' });
     expect(within(next).getByRole('heading', { name: 'Druhá akce' })).toBeInTheDocument();
-    expect(within(next).getByText('24. 4. · 10:00')).toBeInTheDocument();
+    expect(next).toHaveTextContent('24. 4. · 10:00–18:00');
   });
 
   it('orders assigned clocks numerically across events on the same date', () => {
@@ -107,7 +106,7 @@ describe('MyShiftsView next shift', () => {
     render(<MyShiftsView />);
 
     const next = screen.getByRole('region', { name: 'Ranní akce' });
-    expect(within(next).getByText('25. 4. · 9:00')).toBeInTheDocument();
+    expect(within(next).getByText('9:00–18:00')).toBeInTheDocument();
   });
 
   it('shows an undetermined clock for a dated assignment with no time', () => {
@@ -116,7 +115,7 @@ describe('MyShiftsView next shift', () => {
     render(<MyShiftsView />);
 
     const next = screen.getByRole('region', { name: 'Veletrh' });
-    expect(within(next).getByText('25. 4. · Čas zatím neurčen')).toBeInTheDocument();
+    expect(within(next).getByText('Čas zatím neurčen')).toBeInTheDocument();
     expect(next).not.toHaveTextContent('14:00');
   });
 
@@ -130,6 +129,7 @@ describe('MyShiftsView next shift', () => {
     render(<MyShiftsView />);
 
     expect(screen.getByRole('region', { name: 'Zatím žádná směna' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Všechny moje výkazy', expanded: false }));
     expect(screen.getByRole('button', { name: 'Rozpracované1' })).toBeInTheDocument();
   });
 
@@ -139,6 +139,7 @@ describe('MyShiftsView next shift', () => {
     expect(() => render(<MyShiftsView />)).not.toThrow();
 
     expect(screen.getByRole('region', { name: 'Zatím žádná směna' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Všechny moje výkazy', expanded: false }));
     expect(screen.getByRole('button', { name: 'Rozpracované1' })).toBeInTheDocument();
   });
 
@@ -148,7 +149,7 @@ describe('MyShiftsView next shift', () => {
     render(<MyShiftsView />);
 
     const next = screen.getByRole('region', { name: 'Veletrh' });
-    expect(within(next).getByText('25. 4. · 09:00')).toBeInTheDocument();
+    expect(within(next).getByText('09:00–18:00')).toBeInTheDocument();
   });
 
   it('retains event boundary display for legacy schedules', () => {
@@ -158,6 +159,100 @@ describe('MyShiftsView next shift', () => {
     render(<MyShiftsView />);
 
     const next = screen.getByRole('region', { name: 'Veletrh' });
-    expect(within(next).getByText('20. 4. · 14:00')).toBeInTheDocument();
+    expect(within(next).getByText('14:00–18:00')).toBeInTheDocument();
+  });
+
+  it('opens the assigned day and subsequent days of the same event', () => {
+    data.timelogs = [createTimelog(1, [day('2999-04-22'), day('2999-04-20'), day('2999-04-21')])];
+    render(<MyShiftsView />);
+    expect(screen.getByRole('heading', { name: 'Dnešní směna' })).toBeVisible();
+    const main = screen.getByRole('region', { name: 'Veletrh' });
+    expect(main).toHaveTextContent('9 hodin');
+    fireEvent.click(within(main).getByRole('button', { name: 'Detail směny' }));
+    expect(data.setCurrentTab).toHaveBeenCalledWith('events');
+    expect(data.setSelectedEventId).toHaveBeenCalledWith('event-uuid-1');
+    expect(data.setEventTab).toHaveBeenCalledWith('overview');
+    fireEvent.click(screen.getByRole('button', { name: /Další směna Veletrh, 21. 4./ }));
+    fireEvent.click(screen.getByText('Další naplánované směny (1)'));
+    fireEvent.click(screen.getByRole('button', { name: /Další směna Veletrh, 22. 4./ }));
+    expect(data.setSelectedEventId).toHaveBeenCalledTimes(3);
+  });
+
+  it('opens returns and requests for confirmation, and keeps a disputed report visible while production resolves it', () => {
+    const rejected = { ...createTimelog(1, [day('2999-04-19')]), status: 'rejected' as const, reviewNote: 'Doplň čas odchodu.' };
+    const confirmation = { ...rejected, id: 2, status: 'pending_crew_confirmation' as const, reviewNote: 'Zkontroluj čas.' };
+    const dispute = { ...rejected, id: 3, status: 'pending_ch' as const, crewDisputedAt: '2999-04-20T14:00:00Z' };
+    data.timelogs = [rejected, confirmation, dispute];
+    render(<MyShiftsView />);
+    const alerts = within(screen.getByRole('region', { name: 'Výkazy k dořešení' }));
+    fireEvent.click(alerts.getByRole('button', { name: /výkaz k opravě.*Doplň čas odchodu/ }));
+    expect(data.setEditingTimelog).toHaveBeenLastCalledWith(rejected);
+    fireEvent.click(alerts.getByRole('button', { name: /výkaz k potvrzení/ }));
+    expect(data.setEditingTimelog).toHaveBeenLastCalledWith(confirmation);
+    fireEvent.click(alerts.getByRole('button', { name: /Nesouhlas s úpravou/ }));
+    expect(data.setTimelogFilter).toHaveBeenLastCalledWith('pending_ch');
+    expect(data.setEditingTimelog).toHaveBeenLastCalledWith(dispute);
+  });
+
+  it('prices work in its own month and groups earned income by Czech months, quarters, and years', async () => {
+    data.contractors = [{ profileId: 'crew-1', rate: 100, name: 'Petr' } as Contractor];
+    data.events = [createEvent({ mealAllowanceEnabled: true })];
+    const earned: Timelog = {
+      ...createTimelog(1, [{ ...day('2999-03-31', '22:00'), t: '06:00', meal: 'obed' }, { ...day('2999-04-01'), t: '12:00' }]),
+      status: 'invoiced', km: 10,
+    };
+    data.timelogs = [
+      earned,
+      { ...createTimelog(1, [{ ...day('2999-04-04'), t: '11:00' }]), id: 2, status: 'pending_coo' },
+      { ...createTimelog(1, [{ ...day('2998-04-04'), t: '10:00' }]), id: 3, status: 'paid' },
+      { ...earned, contractorProfileId: 'other' },
+    ];
+    render(<MyShiftsView />);
+    const month = within(screen.getByRole('region', { name: 'Odměna za duben' }));
+    const toggle = screen.getByRole('button', { name: 'Všechny moje výkazy' });
+    toggle.scrollIntoView = vi.fn();
+    fireEvent.click(month.getByRole('button', { name: /Vyděláno\s+300\s+Kč/ }));
+    expect(screen.getByRole('button', { name: /Schválené, fakturované a zaplacené/, pressed: true })).toBeVisible();
+    await waitFor(() => expect(toggle.scrollIntoView).toHaveBeenCalledWith({ block: 'start' }));
+    expect(toggle).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Všechny moje výkazy', expanded: true }));
+    fireEvent.click(month.getByRole('button', { name: /Ke\s+schválení\s+200\s+Kč/ }));
+    expect(screen.getByRole('button', { name: /Ve zpracování/, pressed: true })).toBeVisible();
+    const chart = within(screen.getByRole('region', { name: 'Příjmy za období' }));
+    expect(chart.getByRole('button', { name: /duben\s+2999,\s+300\s+Kč/, pressed: true })).toBeVisible();
+    fireEvent.click(chart.getByRole('button', { name: /březen\s+2999,\s+1\s+106\s+Kč/ }));
+    expect(chart.getByText('březen 2999')).toBeVisible();
+    expect(chart.getByText('1 106 Kč')).toBeVisible();
+    fireEvent.click(chart.getByRole('button', { name: 'Kvartály' }));
+    expect(chart.getByRole('button', { name: /2\.\s+čtvrtletí\s+2999,\s+300\s+Kč/, pressed: true })).toBeVisible();
+    expect(chart.getByRole('button', { name: /1\.\s+čtvrtletí\s+2999,\s+1\s+106\s+Kč/ })).toBeVisible();
+    fireEvent.click(chart.getByRole('button', { name: 'Roky' }));
+    expect(chart.getByRole('button', { name: /2999,\s+1\s+406\s+Kč/, pressed: true })).toBeVisible();
+    fireEvent.click(chart.getByRole('button', { name: /2998,\s+100\s+Kč/ }));
+    expect(chart.getByText('100 Kč')).toBeVisible();
+  });
+
+  it('keeps the income chart last and reveals matching reports when a search starts', () => {
+    data.timelogs = [createTimelog(1, [day('2999-04-19')])];
+    const view = render(<MyShiftsView />);
+    const toggle = screen.getByRole('button', { name: 'Všechny moje výkazy', expanded: false });
+    const chart = screen.getByRole('region', { name: 'Příjmy za období' });
+    expect(chart.parentElement?.lastElementChild).toBe(chart);
+    expect(screen.queryByRole('region', { name: 'Výkazy' })).toBeNull();
+    data.searchQuery = 'veletrh';
+    view.rerender(<MyShiftsView />);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const list = within(screen.getByRole('region', { name: 'Výkazy' }));
+    expect(list.getByText('Veletrh')).toBeInTheDocument();
+    expect(chart.parentElement?.lastElementChild).toBe(chart);
+  });
+
+  it('distinguishes an empty income history from a report with an unknown hourly rate', () => {
+    const view = render(<MyShiftsView />);
+    expect(screen.getByText('Zatím nemáš žádný schválený příjem.')).toBeVisible();
+    data.timelogs = [{ ...createTimelog(1, [day('2999-04-19')]), status: 'approved' }];
+    view.rerender(<MyShiftsView />);
+    expect(screen.getByText('Částku nelze určit bez hodinové sazby.')).toBeVisible();
+    expect(screen.queryByRole('group', { name: 'Příjmy v korunách podle období' })).toBeNull();
   });
 });

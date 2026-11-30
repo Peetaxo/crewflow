@@ -32,53 +32,79 @@ const setup = (value = data(), role: Role = 'crew', source: 'local' | 'supabase'
 };
 
 describe('shared evidence modal composition', () => {
-  it('uses one dialog, two independent sections and one submit action', () => {
-    setup(); expect(screen.getAllByRole('dialog')).toHaveLength(1);
-    expect(screen.getByRole('heading', { name: 'Přípravy · JOB' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Instalace · JOB' })).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'Odeslat vše ke kontrole' })).toHaveLength(1);
-    expect(screen.getByText(/připraví podklad k fakturaci/)).toBeInTheDocument();
+  it('opens the selected shift and reviews both shifts together before enabling submission', () => {
+    const h = setup();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(screen.getByRole('heading', { name: 'Přípravy' })).toBeVisible();
+    expect(screen.getByRole('option', { name: 'Instalace · JOB' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Odeslat ke schválení' })).toBeNull();
+    review();
+    expect(screen.getByRole('heading', { name: 'Souhrn výkazu' })).toBeVisible();
+    expect(screen.getAllByRole('table')).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Odeslat ke schválení' })).toBeEnabled();
+    expect(h.write).not.toHaveBeenCalled();
   });
   it('edits only the matching part and cancels delayed autosave on unmount', async () => {
     vi.useFakeTimers();
     try {
-      const h = setup(); fireEvent.change(screen.getByLabelText(`Hodiny ${id(21)}`), { target: { value: 'jen první' } });
+      const h = setup(); editNote('jen první');
       expect(h.session.getSnapshot().context.timelogs.map((t) => t.note)).toEqual(['jen první', '']);
       h.unmount(); await act(async () => { vi.advanceTimersByTime(2000); }); expect(h.write).not.toHaveBeenCalled();
     } finally { vi.useRealTimers(); }
   });
   it('warns before discarding dirty hours instead of silently closing', () => {
-    const h = setup(); fireEvent.change(screen.getByLabelText(`Hodiny ${id(21)}`), { target: { value: 'rozpracováno' } });
+    const h = setup(); editNote('rozpracováno');
+    fireEvent.click(screen.getByRole('button', { name: 'Zpět na úpravy' }));
     fireEvent.click(screen.getByRole('button', { name: 'Zavřít evidenci' })); expect(h.close).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Zahodit neuložené změny' })); expect(h.close).toHaveBeenCalledOnce();
   });
-  it('shows an active round together and labels later drafts outside that approval', () => {
+  it('protects frozen hours while allowing later drafts to be edited and checked', () => {
     const value = data(); value.context.timelogs[0].status = 'pending_ch';
     value.context.activeRound = { id: id(40), workflowId: id(10), contractorProfileId: id(3), status: 'pending_ch',
       eventIds: [id(31)], timelogIds: [id(21)], note: '', updatedAt: time };
-    setup(value);
-    expect(screen.getByLabelText(`Hodiny ${id(21)}`)).toBeDisabled(); expect(screen.getByLabelText(`Hodiny ${id(22)}`)).not.toBeDisabled();
+    const h = setup(value);
+    expect(screen.queryByLabelText('Od')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Upravit den/ })).toBeNull();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Směna' }), { target: { value: id(32) } });
+    expect(screen.getByLabelText('Od')).toBeEnabled();
     expect(screen.getByText('Mimo aktuální schvalování')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Odeslat vše ke kontrole' })).toBeDisabled();
-    expect(within(screen.getByRole('region', { name: 'Celkem v aktuálním kole' })).getByText('2,0 h')).toBeInTheDocument();
-    expect(within(screen.getByRole('region', { name: 'Rozpracováno mimo aktuální kolo' })).getByText('2,0 h')).toBeInTheDocument();
+    review();
+    expect(screen.getByRole('button', { name: 'Odeslat ke schválení' })).toBeDisabled();
+    expect(screen.getAllByRole('table')).toHaveLength(1);
+    expect(h.write).not.toHaveBeenCalled();
   });
-  it('sums the submitted draft scope and updates its totals from current edits', () => {
+  it('lets crew review the entire frozen round with read-only days and no approval action', () => {
+    const value = data();
+    value.context.timelogs.forEach(report => { report.status = 'pending_ch'; });
+    value.context.activeRound = { id: id(40), workflowId: id(10), contractorProfileId: id(3), status: 'pending_ch',
+      eventIds: value.context.eventIds, timelogIds: [id(21), id(22)], note: '', updatedAt: time };
+    const h = setup(value);
+    fireEvent.click(screen.getByRole('button', { name: 'Souhrn aktuálního kola' }));
+    expect(screen.getAllByRole('table')).toHaveLength(2);
+    expect(screen.getByRole('region', { name: 'Celkem v aktuálním kole' })).toHaveTextContent('4 h');
+    expect(screen.queryByRole('button', { name: /^Upravit den|Odeslat ke schválení/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Zpět na směnu' }));
+    expect(screen.getByRole('combobox', { name: 'Směna' })).toHaveValue(id(31));
+    expect(h.write).not.toHaveBeenCalled();
+  });
+  it('sums only the submitted draft scope and updates its totals from current edits', () => {
     const value = data(); value.context.timelogs[1].status = 'approved';
     const h = setup(value);
-    const total = within(screen.getByRole('region', { name: 'Celkem k odeslání' }));
-    expect(total.getByText('2,0 h')).toBeInTheDocument();
-    expect(total.getByText('600 Kc')).toBeInTheDocument();
+    review();
+    const total = within(screen.getByRole('region', { name: 'Souhrn hodin' }));
+    expect(total.getByText('2 h')).toBeInTheDocument();
+    expect(total.getByText(/600.*Kč/)).toBeVisible();
     act(() => h.session.edit({ ...h.session.getSnapshot().context.timelogs[0], days: [{ ...value.context.timelogs[0].days[0], t: '11:00' }] }));
-    expect(total.getByText('3,0 h')).toBeInTheDocument();
-    expect(total.getByText('900 Kc')).toBeInTheDocument();
+    expect(total.getByText('3 h')).toBeInTheDocument();
+    expect(total.getByText(/900.*Kč/)).toBeVisible();
   });
-  it('identifies the exact incomplete section before submitting any part', async () => {
+  it('opens the incomplete shift without submitting any part', () => {
     const value = data(); value.context.timelogs[1].days = [];
     const h = setup(value);
-    fireEvent.click(screen.getByRole('button', { name: 'Odeslat vše ke kontrole' }));
-    await waitFor(() => expect(within(screen.getByRole('region', { name: 'Instalace' })).getByRole('alert')).toHaveTextContent('Doplňte alespoň jeden záznam hodin.'));
-    expect(screen.getByText('Instalace: Doplňte alespoň jeden záznam hodin.')).toBeInTheDocument();
+    review();
+    expect(screen.getByRole('region', { name: 'Instalace' })).toBeVisible();
+    expect(screen.getByRole('alert')).toHaveTextContent('Instalace · Doplňte alespoň jeden záznam hodin.');
+    expect(screen.queryByRole('button', { name: 'Odeslat ke schválení' })).toBeNull();
     expect(h.write).not.toHaveBeenCalled();
   });
   it('keeps every COO section read-only and offers no correction action', () => {
@@ -211,7 +237,12 @@ describe('shared evidence modal composition', () => {
 const recipient = { eligible: true, customer_id: id(80), customer_name: 'Produkční odběratel', attachment: null };
 const attached = { ...recipient, attachment: { id: id(81), invoice_number: '2026-17', issue_date: '2026-09-29',
   due_date: '2026-10-13', total_amount: 1200.5, storage_path: 'private/faktura.pdf' } };
-const submit = () => fireEvent.click(screen.getByRole('button', { name: 'Odeslat vše ke kontrole' }));
+const review = () => fireEvent.click(screen.getByRole('button', { name: 'Zkontrolovat výkaz' }));
+const submit = () => fireEvent.click(screen.getByRole('button', { name: /^Odeslat (znovu )?ke schválení$/ }));
+function editNote(value: string) {
+  fireEvent.click(screen.getByRole('button', { name: 'Jídlo a poznámky ke dni' }));
+  fireEvent.change(screen.getByLabelText('Poznámka k výkazu'), { target: { value } });
+}
 const pdf = () => new File(['%PDF-1.7'], 'faktura.pdf', { type: 'application/pdf' });
 
 function fillInvoice(file: File) {
@@ -228,6 +259,7 @@ describe('optional invoice in the crew evidence editor', () => {
   it('captures one PDF on submit and replays its exact contents after an inconclusive submit', async () => {
     readInvoice.mockResolvedValue(recipient);
     const h = setup(data(), 'crew', 'supabase', true);
+    review();
     h.write.mockRejectedValueOnce(new ShiftWorkflowError('ambiguous', 'Nejistý výsledek'));
     fireEvent.click(await screen.findByRole('button', { name: 'Přiložit vlastní fakturu (PDF)' }));
     expect(screen.getByText('Produkční odběratel')).toBeInTheDocument();
@@ -249,6 +281,7 @@ describe('optional invoice in the crew evidence editor', () => {
   it('shows unavailable attachment support while preserving ordinary report submission', async () => {
     readInvoice.mockRejectedValue(new Error('private backend detail'));
     const h = setup(data(), 'crew', 'supabase');
+    review();
     fireEvent.click(await screen.findByRole('button', { name: 'Přiložit vlastní fakturu (PDF)' }));
     expect(await screen.findByText(/Přílohu se nepodařilo načíst/)).toBeInTheDocument();
     expect(screen.queryByText('private backend detail')).not.toBeInTheDocument();
@@ -261,13 +294,15 @@ describe('optional invoice in the crew evidence editor', () => {
     readInvoice.mockResolvedValue(attached);
     const value = data(); value.context.timelogs.forEach((t) => { t.status = 'rejected'; });
     const first = setup(value, 'crew', 'supabase');
+    editNote('Opravená poznámka');
+    review();
     expect(await screen.findByText(/2026-17/)).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText(`Hodiny ${id(21)}`), { target: { value: 'Opravená poznámka' } });
     submit();
     await waitFor(() => expect(first.write).toHaveBeenCalledOnce());
     expect(first.write.mock.calls[0][2]).toBeUndefined();
     first.unmount();
     const second = setup(value, 'crew', 'supabase');
+    review();
     fireEvent.click(await screen.findByRole('button', { name: 'Odebrat přílohu' }));
     submit();
     await waitFor(() => expect(second.write).toHaveBeenCalledOnce());
@@ -288,11 +323,12 @@ describe('optional invoice in the crew evidence editor', () => {
   it('rejects oversized PDFs while letting the crew member cancel the selection and send hours', async () => {
     readInvoice.mockResolvedValue(recipient);
     const h = setup(data(), 'crew', 'supabase');
+    review();
     fireEvent.click(await screen.findByRole('button', { name: 'Přiložit vlastní fakturu (PDF)' }));
     fillInvoice(new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'velka.pdf', { type: 'application/pdf' }));
     expect(within(screen.getByRole('region', { name: 'Vlastní faktura' })).getByRole('alert')).toHaveTextContent('do 5 MiB');
     submit();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Odeslat vše ke kontrole' })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Odeslat ke schválení' })).toBeEnabled());
     expect(h.write).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Zrušit výběr PDF' }));
     submit();
@@ -303,6 +339,7 @@ describe('optional invoice in the crew evidence editor', () => {
   it.each([true, false])('disables new upload when standing consent or an unresolved recipient precludes it (consent=%s)', async (consent) => {
     readInvoice.mockResolvedValue({ ...recipient, eligible: false, ...(consent ? {} : { customer_id: null, customer_name: null }) });
     const h = setup(data(), 'crew', 'supabase');
+    review();
     await waitFor(() => expect(screen.queryByText('Načítání údajů k příloze…')).not.toBeInTheDocument());
     expect(screen.queryByRole('button', { name: 'Přiložit vlastní fakturu (PDF)' })).not.toBeInTheDocument();
     if (!consent) expect(screen.getByText(/nelze jednoznačně určit odběratele/)).toBeInTheDocument();
@@ -318,6 +355,7 @@ describe('optional invoice in the crew evidence editor', () => {
     const view = (user: string) => <StrictMode><SharedTimelogEditor source="supabase" data={value} role="crew" session={session}
       actorProfileId={id(3)} actorUserId={user} editorSessionKey={user} onClose={vi.fn()} onReload={vi.fn()} /></StrictMode>;
     const editor = render(view(id(4)));
+    review();
     await waitFor(() => expect(finishOld).toBeTypeOf('function'));
     const retiredAssert = readInvoice.mock.calls[0][1];
     editor.rerender(view(id(5)));

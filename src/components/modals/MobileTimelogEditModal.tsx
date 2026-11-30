@@ -1,12 +1,11 @@
 import React from 'react';
-import { Save, Send, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../../app/providers/useAuth';
 import { useAppContext } from '../../context/useAppContext';
-import { KM_RATE } from '../../data';
-import { calculateMealAllowance, calculateTotalHours, normalizeMealSelection } from '../../utils';
+import { normalizeMealSelection } from '../../utils';
 import { getTimelogDependencies, reloadTimelogForEditor, saveTimelog, updateTimelogStatuses } from '../../features/timelogs/services/timelogs.service';
-import { canEditTimelog, canSubmitTimelog, correctionReviewStatus } from '../../features/timelogs/services/timelog-permissions';
+import { canEditTimelog, correctionReviewStatus } from '../../features/timelogs/services/timelog-permissions';
 import { getTimelogReviewKey } from '../../features/timelogs/services/timelog-approval-state';
 import { SingleCorrectionDialog } from '../../features/timelogs/components/SingleCorrectionDialog';
 import { TimelogCorrectionNotice } from '../../features/timelogs/components/TimelogCorrectionNotice';
@@ -14,7 +13,7 @@ import type { Contractor, Event, Role, Timelog } from '../../types';
 import { listenForEdgeSwipe } from '../../lib/edge-swipe-touch';
 import { Button } from '../ui/button';
 import TimelogEvidenceSection from '../../features/shift-workflows/TimelogEvidenceSection';
-import { TimelogSubmitConfirmationDialog } from '../../features/shift-workflows/timelog-evidence-presentation';
+import { SingleCrewEvidenceDialog } from '../../features/timelogs/components/SingleCrewEvidenceDialog';
 
 type AutosaveState = 'idle' | 'pending' | 'saved' | 'error';
 const autosaveDelayMs = 800;
@@ -95,10 +94,7 @@ const MobileTimelogSession = ({ initialTimelog, event, contractor, role, actorPr
   const [editingTimelog, setDraft] = React.useState(initialTimelog);
   const latestDraftRef = React.useRef(initialTimelog);
   const [editorSessionKey] = React.useState(() => String(initialTimelog.supabaseId ?? initialTimelog.id));
-  const [isSubmitReviewOpen, setIsSubmitReviewOpen] = React.useState(false);
   const [originalReport, setOriginalReport] = React.useState(initialTimelog);
-  const [disputing, setDisputing] = React.useState(false);
-  const [disputeReason, setDisputeReason] = React.useState('');
   const [autosaveState, setAutosaveState] = React.useState<AutosaveState>('idle');
   const [isSaving, setIsSaving] = React.useState(false);
   const [saveError, setSaveError] = React.useState<string | null>(null);
@@ -212,21 +208,7 @@ const MobileTimelogSession = ({ initialTimelog, event, contractor, role, actorPr
 
   const isReadOnly = !canEditTimelog(editingTimelog, role, actorProfileId, event);
   const readOnlyCopy = isReadOnly ? getReadOnlyTimelogCopy(editingTimelog.status) : null;
-  const isCrewWorkflow = role === 'crew';
   const isManagerCorrection = role !== 'crew' && !isReadOnly;
-  const canSubmitCurrentTimelog = canSubmitTimelog(editingTimelog, role);
-  const displayDays = editingTimelog.days;
-  const draftKm = editingTimelog.km;
-  const draftNote = editingTimelog.note;
-  const mealAllowanceEnabled = Boolean(event.mealAllowanceEnabled);
-  const totalHours = calculateTotalHours(displayDays);
-  const totalMealAllowance = calculateMealAllowance(displayDays, { enabled: mealAllowanceEnabled });
-  const totalCompensation = totalHours * contractor.rate + draftKm * KM_RATE + totalMealAllowance;
-  const saveButtonLabel = isCrewWorkflow ? 'Uložit výkaz' : 'Uložit změny';
-  const submitButtonLabel = editingTimelog.status === 'pending_crew_confirmation' ? 'Potvrdit a odeslat'
-    : editingTimelog.status === 'rejected' ? 'Odeslat znovu' : 'Odeslat ke kontrole';
-  const submitDialogTitle = editingTimelog.status === 'pending_crew_confirmation' ? 'Potvrdit úpravy?'
-    : editingTimelog.status === 'rejected' ? 'Odeslat výkaz znovu?' : 'Odeslat výkaz ke kontrole?';
   const handleSaveDraft = async () => {
     try {
       await saveCurrentTimelog(isManagerCorrection ? 'pending_crew_confirmation' : editingTimelog.status === 'rejected' ? 'draft' : undefined);
@@ -241,22 +223,23 @@ const MobileTimelogSession = ({ initialTimelog, event, contractor, role, actorPr
   const confirmSubmitForReview = async () => {
     try {
       await saveCurrentTimelog(editingTimelog.status === 'pending_crew_confirmation' ? correctionReviewStatus(editingTimelog) : 'pending_ch');
+      return true;
     } catch (error) {
       if (!retiredRef.current) {
         const message = error instanceof Error ? error.message : 'Nepodařilo se odeslat výkaz ke kontrole.';
-        setIsSubmitReviewOpen(false);
         setSaveError(message);
         toast.error(message);
       }
+      return false;
     }
   };
-  const submitDispute = async () => {
+  const submitDispute = async (disputeReason: string) => {
     if (!disputeReason.trim() || saveInFlightRef.current || retiredRef.current) return;
     saveInFlightRef.current = true;
     setIsSaving(true);
     try {
-      await updateTimelogStatuses([initialTimelog.id], 'dispute', { currentProfileId: actorProfileId,
-        note: disputeReason.trim(), expectedReviewKeys: [getTimelogReviewKey(initialTimelog)],
+      await updateTimelogStatuses([originalReport.id], 'dispute', { currentProfileId: actorProfileId,
+        note: disputeReason.trim(), expectedReviewKeys: [getTimelogReviewKey(originalReport)],
         assertCurrent: () => { if (retiredRef.current) throw new Error('Výkaz byl uzavřen.'); },
       });
       if (!retiredRef.current) setEditingTimelog(null);
@@ -282,7 +265,6 @@ const MobileTimelogSession = ({ initialTimelog, event, contractor, role, actorPr
       setOriginalReport(current);
       setDraft(current);
       setEditingTimelog(current);
-      setIsSubmitReviewOpen(false);
       setAutosaveState('idle');
       setSaveError(null);
     } catch (error) {
@@ -291,10 +273,6 @@ const MobileTimelogSession = ({ initialTimelog, event, contractor, role, actorPr
       saveInFlightRef.current = false;
       if (!retiredRef.current) setIsSaving(false);
     }
-  };
-  const handleSubmitForReview = () => {
-    if (submitButtonLabel === 'Odeslat ke kontrole') setIsSubmitReviewOpen(true);
-    else void confirmSubmitForReview();
   };
   const openContractorDetail = () => {
     closeEditor();
@@ -455,6 +433,16 @@ const MobileTimelogSession = ({ initialTimelog, event, contractor, role, actorPr
       dirty={dirty} feedback={feedback} onChange={handleChange} onClose={closeEditor} onSubmit={handleSaveDraft} />;
   }
 
+  if (role === 'crew') {
+    const status = readOnlyCopy ? <>{readOnlyCopy.title} · {readOnlyCopy.detail}</>
+      : editingTimelog.status === 'draft' && ({
+        idle: '', pending: 'Ukládám návrh...', saved: 'Uloženo v návrhu', error: 'Návrh se nepodařilo uložit',
+      }[autosaveState]);
+    return <SingleCrewEvidenceDialog draft={editingTimelog} event={event} contractor={contractor} busy={isSaving}
+      readOnly={isReadOnly} status={status} feedback={feedback} onClose={closeEditor} onChange={handleChange}
+      onSave={handleSaveDraft} onSubmit={confirmSubmitForReview} onDispute={submitDispute} />;
+  }
+
   return (
     <div className="nodu-mobile-timelog-layer fixed inset-0 z-[90] flex items-end">
       <section
@@ -509,8 +497,6 @@ const MobileTimelogSession = ({ initialTimelog, event, contractor, role, actorPr
         {feedback}
         <div className="mx-auto min-h-0 w-full max-w-4xl flex-1 overflow-y-auto px-3 pt-3 touch-pan-y touch-pinch-zoom">
         <TimelogCorrectionNotice report={editingTimelog} />
-        {disputing && <label className="block space-y-2 p-4 text-sm font-semibold">Důvod nesouhlasu
-          <textarea autoFocus value={disputeReason} onChange={e => setDisputeReason(e.target.value)} className="block w-full rounded-xl border p-3 text-[var(--nodu-text)]" /></label>}
         <TimelogEvidenceSection
           timelog={editingTimelog}
           event={event}
@@ -522,60 +508,11 @@ const MobileTimelogSession = ({ initialTimelog, event, contractor, role, actorPr
           onChange={handleChange}
         />
         </div>
-        {editingTimelog.status === 'draft' && autosaveState !== 'idle' && (
-          <div className="nodu-mobile-timelog-day-feedback" aria-live="polite">
-            {autosaveState === 'pending' && 'Ukládám návrh...'}
-            {autosaveState === 'saved' && 'Uloženo v návrhu'}
-            {autosaveState === 'error' && 'Návrh se nepodařilo uložit'}
+        {readOnlyCopy && <footer className="nodu-mobile-timelog-footer">
+          <div className="nodu-mobile-timelog-readonly-footer" aria-live="polite">
+            <span>{readOnlyCopy.title}</span><small>{readOnlyCopy.detail}</small>
           </div>
-        )}
-
-        <footer
-          className={`nodu-mobile-timelog-footer${canSubmitCurrentTimelog ? ' nodu-mobile-timelog-footer--split' : ''}`}
-        >
-          {role === 'crew' && editingTimelog.status === 'pending_crew_confirmation' && <Button variant="outline" disabled={isSaving}
-            onClick={() => setDisputing(!disputing)}>{disputing ? 'Zrušit nesouhlas' : 'Nesouhlasím se změnou'}</Button>}
-          {disputing && <Button disabled={isSaving || !disputeReason.trim()} onClick={() => { void submitDispute(); }}>Odeslat nesouhlas</Button>}
-          {!disputing && (readOnlyCopy ? (
-            <div className="nodu-mobile-timelog-readonly-footer" aria-live="polite">
-              <span>{readOnlyCopy.title}</span>
-              <small>{readOnlyCopy.detail}</small>
-            </div>
-          ) : (
-            <Button
-              type="button"
-              variant={canSubmitCurrentTimelog ? 'outline' : 'default'}
-              onClick={handleSaveDraft}
-              disabled={isSaving}
-            >
-              <Save size={16} /> {saveButtonLabel}
-            </Button>
-          ))}
-          {!disputing && !readOnlyCopy && canSubmitCurrentTimelog && (
-            <Button
-              type="button"
-              onClick={handleSubmitForReview}
-              disabled={isSaving}
-            >
-              <Send size={16} /> {submitButtonLabel}
-            </Button>
-          )}
-        </footer>
-        {isSubmitReviewOpen && (
-          <TimelogSubmitConfirmationDialog
-            title={submitDialogTitle}
-            confirmLabel={submitButtonLabel}
-            days={displayDays}
-            totalHours={totalHours}
-            totalCompensation={totalCompensation}
-            km={draftKm}
-            note={draftNote}
-            mealAllowanceEnabled={mealAllowanceEnabled}
-            mealAllowanceTotal={totalMealAllowance}
-            onClose={() => setIsSubmitReviewOpen(false)}
-            onConfirm={confirmSubmitForReview}
-          />
-        )}
+        </footer>}
         </fieldset>
       </section>
     </div>

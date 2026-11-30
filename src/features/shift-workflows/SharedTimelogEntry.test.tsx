@@ -11,7 +11,6 @@ vi.mock('../../context/useAppContext', () => ({ useAppContext: () => ({ editingT
 vi.mock('./useShiftWorkflows', () => ({ useShiftWorkflows: () => ({ ready: mocks.ready, scope: mocks.scope, scopeKey: JSON.stringify(mocks.scope), reload: mocks.reload }) }));
 vi.mock('./shift-evidence-loader', () => ({ loadShiftEvidenceData: mocks.load }));
 vi.mock('./shift-evidence-write', () => ({ writeShiftEvidenceBatch: mocks.write, refreshShiftEvidence: mocks.refresh }));
-vi.mock('./TimelogEvidenceSection', () => ({ default: ({ timelog, readOnly, onChange }: { timelog: { note: string }; readOnly: boolean; onChange: (v: unknown) => void }) => <input aria-label="Hours" value={timelog.note} disabled={readOnly} onChange={(e) => onChange({ ...timelog, note: e.target.value })} /> }));
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const value = (): ShiftEvidenceData => ({ legacy: false, contractor: { name: 'Current crew', profileId: id(3) } as ShiftEvidenceData['contractor'],
   events: [{ id: 31, supabaseId: id(31), name: 'Own shift', job: 'JOB', startDate: '2026-09-29', endDate: '2026-09-29' }] as ShiftEvidenceData['events'],
@@ -23,13 +22,13 @@ describe('global shared evidence entry', () => {
     mocks.opened = value().context.timelogs[0]; mocks.load.mockResolvedValue(value()); mocks.write.mockRejectedValue(new Error('offline')); mocks.refresh.mockResolvedValue(undefined); });
   it('creates a live editable session in StrictMode rather than retaining a disposed probe', async () => {
     await act(async () => { render(<StrictMode><SharedTimelogEntry legacy={<div>Old editor</div>} /></StrictMode>); });
-    const input = await screen.findByLabelText('Hours'); fireEvent.change(input, { target: { value: 'new hours' } });
-    expect(screen.getByLabelText('Hours')).toHaveValue('new hours'); expect(screen.queryByText('Old editor')).not.toBeInTheDocument();
+    const input = await screen.findByLabelText('Od'); fireEvent.change(input, { target: { value: '07:45' } });
+    expect(screen.getByLabelText('Od')).toHaveValue('07:45'); expect(screen.queryByText('Old editor')).not.toBeInTheDocument();
   });
   it('places the loaded Crew report above the mobile event detail and lets Crew close it', async () => {
     render(<SharedTimelogEntry legacy={<div>Old editor</div>} />);
     const dialog = await screen.findByRole('dialog', { name: 'Evidence hodin' });
-    expect(dialog).toHaveClass('z-[91]');
+    expect(dialog).toHaveClass('report-screen');
     expect(dialog.previousElementSibling).toHaveClass('z-[90]');
     fireEvent.click(screen.getByRole('button', { name: 'Zavřít evidenci' }));
     expect(mocks.close).toHaveBeenCalledWith(null);
@@ -40,7 +39,7 @@ describe('global shared evidence entry', () => {
     await waitFor(() => expect(finish).toBeTypeOf('function'));
     mocks.ready = false; view.rerender(<SharedTimelogEntry legacy={<div>Old editor</div>} />);
     await act(async () => { finish(value()); });
-    expect(screen.queryByLabelText('Hours')).not.toBeInTheDocument(); expect(screen.queryByText('Old editor')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Od')).not.toBeInTheDocument(); expect(screen.queryByText('Old editor')).not.toBeInTheDocument();
   });
   it('does not accept a late load from a previously closed editor session', async () => {
     let finish!: (value: ShiftEvidenceData) => void; mocks.load.mockReturnValueOnce(new Promise((r) => { finish = r; }));
@@ -52,7 +51,7 @@ describe('global shared evidence entry', () => {
   it('only uses legacy UI after an authoritative compatible legacy determination', async () => {
     mocks.load.mockResolvedValueOnce({ ...value(), legacy: true });
     render(<SharedTimelogEntry legacy={<div>Old editor</div>} />);
-    expect(await screen.findByText('Old editor')).toBeInTheDocument(); expect(screen.queryByLabelText('Hours')).not.toBeInTheDocument();
+    expect(await screen.findByText('Old editor')).toBeInTheDocument(); expect(screen.queryByLabelText('Od')).not.toBeInTheDocument();
   });
   it('keeps failed reads explicit and does not fall back to old writes', async () => {
     mocks.load.mockRejectedValueOnce(new Error('private database detail'));
@@ -60,6 +59,6 @@ describe('global shared evidence entry', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Evidenci se nepodařilo načíst. Zkuste to znovu.');
     expect(screen.queryByText('private database detail')).not.toBeInTheDocument(); expect(screen.queryByText('Old editor')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Zkusit načíst znovu' }));
-    expect(await screen.findByLabelText('Hours')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Od')).toBeInTheDocument();
   });
 });

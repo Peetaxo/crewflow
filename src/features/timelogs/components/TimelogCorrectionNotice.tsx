@@ -1,5 +1,23 @@
+import { correctionReviewStatus } from '../services/timelog-permissions';
 import type { Timelog } from '../../../types';
 import { buildTimelogChangeSummary } from '../services/timelog-change-summary';
+
+export function CrewReportNotice({ report }: { report: Timelog }) {
+  if (report.status !== 'rejected' && report.status !== 'pending_crew_confirmation') return null;
+  const returned = report.status === 'rejected';
+  const changes = returned ? [] : buildTimelogChangeSummary(report);
+  const reason = report.reviewNote?.trim();
+  return <section className={`nodu-mobile-timelog-change-summary${returned ? ' nodu-mobile-timelog-change-summary--returned' : ''}`}>
+    <div className="nodu-mobile-timelog-change-summary-header">
+      <span>{returned ? 'Vráceno k opravě' : correctionReviewStatus(report) === 'pending_coo' ? 'Upraveno COO' : 'Upraveno CH'}</span>
+      <span>{returned ? 'Uprav výkaz a odešli ho znovu ke kontrole.' : 'Čeká na tvoje potvrzení'}</span>
+    </div>
+    {(changes.length > 0 || reason) && <div className="nodu-mobile-timelog-change-summary-list">
+      {changes.map(change => <p key={change} className="nodu-mobile-timelog-change-summary-row">{change}</p>)}
+      {reason && <p className="nodu-mobile-timelog-change-summary-row">{reason}</p>}
+    </div>}
+  </section>;
+}
 
 export function TimelogCorrectionNotice({ report }: { report: Timelog }) {
   if (!report.crewDisputedAt) return null;

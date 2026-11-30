@@ -323,8 +323,8 @@ describe('UUID mine-scope identity', () => {
 
     render(<MyShiftsView />);
 
-    expect(screen.getByText(/Vítejte zpět, Prihlaseny Contractor/i)).toBeInTheDocument();
-    expect(screen.queryByText(/Vítejte zpět, Prvni Contractor/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Otevřít nastavení' })).toHaveTextContent('KC');
+    fireEvent.click(screen.getByRole('button', { name: 'Všechny moje výkazy' }));
     expect(screen.getAllByText('Akce moje').length).toBeGreaterThan(0);
     expect(screen.queryByText('Akce prvni')).not.toBeInTheDocument();
   });

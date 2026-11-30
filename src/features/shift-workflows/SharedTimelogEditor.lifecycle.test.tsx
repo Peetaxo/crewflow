@@ -35,7 +35,7 @@ it('completes the real shared crew → CH correction → crew confirmation → C
       events: canonical.events, timelogs: canonical.timelogs });
     if (!context) throw new Error('Expected an assigned shared context');
     const session = createShiftEvidenceSession({ context, role: scope.role, actorProfileId: scope.profileId, actorUserId: scope.userId, events: canonical.events, assertCurrent: () => {}, write: (command, current) => writer(scope, command, current) });
-    const view = render(<SharedTimelogEditor source={scope.source} data={{ context, legacy: false, contractor: data.contractors![0], events: canonical.events.filter((event) => context.eventIds.includes(event.supabaseId)) }}
+    const view = render(<SharedTimelogEditor source={scope.source} data={{ context, openedEventId: localShiftWorkflowId('event', anchor), legacy: false, contractor: data.contractors![0], events: canonical.events.filter((event) => context.eventIds.includes(event.supabaseId)) }}
       role={scope.role} session={session} editorSessionKey={`${scope.role}:${anchor}`} actorProfileId={scope.profileId} actorUserId={scope.userId}
       onClose={() => {}} onReload={() => {}} />);
     return { session, close: () => { view.unmount(); session.dispose(); } };
@@ -44,8 +44,19 @@ it('completes the real shared crew → CH correction → crew confirmation → C
   let editor = open(crew, 2);
   expect(screen.getAllByRole('dialog')).toHaveLength(1);
   expect(screen.queryByText('Nepřiřazený deinstal')).not.toBeInTheDocument();
+  expect(screen.getByRole('combobox', { name: 'Směna' })).toHaveValue(localShiftWorkflowId('event', 2));
+  fireEvent.change(screen.getByRole('combobox', { name: 'Směna' }), { target: { value: localShiftWorkflowId('event', 1) } });
+  fireEvent.click(screen.getByRole('button', { name: /Cestovné za celý výkaz/ }));
   fireEvent.change(within(screen.getByRole('region', { name: 'Přípravy' })).getByLabelText('Cestovné celkem (km)'), { target: { value: '30' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Odeslat vše ke kontrole' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Zkontrolovat výkaz' }));
+  expect(currentStatus()).toEqual(['draft', 'draft']);
+  const summary = within(screen.getByRole('region', { name: 'Instalace' }));
+  fireEvent.click(summary.getByRole('button', { name: /^Upravit den/ }));
+  expect(screen.getByLabelText('Od')).toHaveValue('08:00');
+  fireEvent.change(screen.getByLabelText('Do'), { target: { value: '17:00' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Zkontrolovat výkaz' }));
+  expect(screen.getByText('08:00–17:00')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Odeslat ke schválení' }));
   await waitFor(() => expect(currentStatus()).toEqual(['pending_ch', 'pending_ch']));
   const roundId = store.read(crew).rounds[0].id;
   editor.close();
@@ -53,7 +64,7 @@ it('completes the real shared crew → CH correction → crew confirmation → C
   editor = open(ch, 1);
   expect(screen.getByRole('heading', { name: 'Kontrola výkazu' })).toBeInTheDocument();
   expect(screen.queryAllByLabelText('Cestovné celkem (km)')).toHaveLength(0);
-  expect(screen.getAllByText('08:00–16:00')).toHaveLength(2);
+  expect(screen.getByText('08:00–16:00')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Upravit výkaz' }));
   fireEvent.change(screen.getByRole('combobox', { name: 'Upravovaná směna' }), { target: { value: localShiftWorkflowId('event', 2) } });
   fireEvent.click(within(screen.getByRole('region', { name: 'Instalace' })).getByRole('button', { name: /Cestovné za celý výkaz/ }));
@@ -67,6 +78,7 @@ it('completes the real shared crew → CH correction → crew confirmation → C
   editor.close();
 
   editor = open(crew, 1);
+  fireEvent.click(screen.getByRole('button', { name: 'Zkontrolovat výkaz' }));
   fireEvent.click(screen.getByRole('button', { name: 'Potvrdit a odeslat celé kolo' }));
   await waitFor(() => expect(currentStatus()).toEqual(['pending_ch', 'pending_ch']));
   expect(store.read(crew).rounds[0].id).toBe(roundId);
@@ -116,6 +128,7 @@ it('completes the real shared crew → CH correction → crew confirmation → C
   await waitFor(() => expect(currentStatus()).toEqual(['pending_crew_confirmation', 'pending_crew_confirmation']));
   editor.close();
   editor = open(crew, 1);
+  fireEvent.click(screen.getByRole('button', { name: 'Zkontrolovat výkaz' }));
   fireEvent.click(screen.getByRole('button', { name: 'Potvrdit a odeslat celé kolo' }));
   await waitFor(() => expect(currentStatus()).toEqual(['pending_coo', 'pending_coo']));
   editor.close();

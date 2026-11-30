@@ -20,45 +20,38 @@ export const resolveShiftProject = (event: Event | undefined, projects: Project[
   };
 };
 
-const isPastEvent = (event: Event | undefined, today = new Date().toISOString().split('T')[0]) => (
+const isPastEvent = (event: Event | undefined, today: string) => (
   !event || event.endDate < today
 );
+
+export const resolveAssignedDayDisplay = (day: TimelogDay, today: string) => {
+  if (day.d < today || !/^\d{4}-\d{2}-\d{2}$/.test(day.d) || !isMatch(day.d, 'yyyy-MM-dd')) return null;
+  const minutes = parseTimeToMinutes(day.f);
+  // Unknown clocks follow timed assignments without borrowing an event boundary.
+  const sortTime = minutes === null
+    ? '24:00'
+    : `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+  return { date: day.d, time: minutes === null ? 'Čas zatím neurčen' : day.f, sortKey: `${day.d}T${sortTime}` };
+};
 
 export const resolveNextShiftDisplay = (timelog: Timelog, event: Event, today = format(new Date(), 'yyyy-MM-dd')) => {
   if (event.scheduleVersion !== 2) {
     const time = event.startTime ?? timelog.days[0]?.f;
     return { date: event.startDate, time, sortKey: `${event.startDate}T${time ?? '00:00'}` };
   }
-
-  let nextDay: TimelogDay | undefined;
+  let next: ReturnType<typeof resolveAssignedDayDisplay> = null;
   for (const day of timelog.days) {
-    if (day.d < today || !/^\d{4}-\d{2}-\d{2}$/.test(day.d) || !isMatch(day.d, 'yyyy-MM-dd')) continue;
-    if (!nextDay || day.d < nextDay.d || (
-      day.d === nextDay.d
-      && (parseTimeToMinutes(day.f) ?? 1440) < (parseTimeToMinutes(nextDay.f) ?? 1440)
-    )) nextDay = day;
+    const display = resolveAssignedDayDisplay(day, today);
+    if (display && (!next || display.sortKey < next.sortKey)) next = display;
   }
-  if (!nextDay) return null;
-
-  const minutes = parseTimeToMinutes(nextDay.f);
-  // Unknown clocks follow timed assignments on the same date, without borrowing an event boundary.
-  const sortTime = minutes === null
-    ? '24:00'
-    : `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
-
-  return {
-    date: nextDay.d,
-    time: minutes === null ? 'Čas zatím neurčen' : nextDay.f,
-    sortKey: `${nextDay.d}T${sortTime}`,
-  };
+  return next;
 };
 
-export const categorizeCrewTimelogs = (timelogs: Timelog[], events: Event[]) => {
+export const categorizeCrewTimelogs = (timelogs: Timelog[], events: Event[], today = format(new Date(), 'yyyy-MM-dd')) => {
   const eventById = new Map<number | string, Event>(events.map((event) => [event.id, event]));
   events.forEach((event) => {
     if (event.scheduleVersion === 2 && event.supabaseId) eventById.set(event.supabaseId, event);
   });
-  const today = format(new Date(), 'yyyy-MM-dd');
 
   return {
     drafts: timelogs.filter((timelog) => timelog.status === 'draft'),
@@ -68,7 +61,7 @@ export const categorizeCrewTimelogs = (timelogs: Timelog[], events: Event[]) => 
       if (event?.scheduleVersion === 2) {
         return !isPastEvent(event, today) && resolveNextShiftDisplay(timelog, event, today) !== null;
       }
-      return !isPastEvent(event);
+      return !isPastEvent(event, today);
     }),
     processing: timelogs.filter((timelog) => (
       timelog.status === 'pending_ch'

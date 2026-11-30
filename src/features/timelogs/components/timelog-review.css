@@ -118,3 +118,8 @@
   .report-screen { --report-edge: 12px; }
   .report-summary th:nth-child(2) { width: 33%; }
 }
+
+.report-editable-row { position: relative; }
+.report-summary .report-editable-row td { height: 44px; }
+.report-editable-row button { color: var(--nodu-text); font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
+.report-editable-row button::after { position: absolute; inset: 0; content: ''; }

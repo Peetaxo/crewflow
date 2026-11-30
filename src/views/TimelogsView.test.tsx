@@ -294,13 +294,13 @@ const contractors = [
   },
 ];
 
-const mockExternalApprovalModules = () => {
+const mockExternalApprovalModules = (eventRows = events) => {
   vi.doMock('../features/invoices/queries/useInvoiceApprovalsQuery', () => ({
     useInvoiceApprovalsQuery: () => ({ data: [] }),
   }));
 
   vi.doMock('../features/events/queries/useEventsQuery', () => ({
-    useEventsQuery: () => ({ data: events }),
+    useEventsQuery: () => ({ data: eventRows }),
   }));
 
   vi.doMock('../features/crew/services/crew.service', () => ({
@@ -665,14 +665,13 @@ describe('TimelogsView', () => {
 
   it('keeps six actionable events compact and opens the selected detail without queue controls', async () => {
     mobileMockState.isMobile = true;
-    mockExternalApprovalModules();
     const manyEvents = Array.from({ length: 6 }, (_, index) => ({
       ...events[1], id: index + 10, name: 'Akce ' + (index + 1), job: 'DEMO-' + index,
     }));
+    mockExternalApprovalModules(manyEvents);
     const reports = manyEvents.map((event, index) => ({ ...pendingCrewheadTimelogs[0], id: index + 10, eid: event.id }));
     vi.doMock('../context/useAppContext', () => ({ useAppContext: () => ({ ...mockContext, timelogFilter: 'inbox' }) }));
     vi.doMock('../app/providers/useAuth', () => ({ useAuth: () => ({ currentProfileId: 'manager' }) }));
-    vi.doMock('../features/events/queries/useEventsQuery', () => ({ useEventsQuery: () => ({ data: manyEvents }) }));
     vi.doMock('../features/timelogs/queries/useTimelogsQuery', () => ({ useTimelogsQuery: () => ({ data: reports }) }));
     vi.doMock('../features/timelogs/services/timelogs.service', () => ({ getTimelogDependencies: () => ({ contractors, events: manyEvents }) }));
     const { default: TimelogsView } = await import('./TimelogsView');

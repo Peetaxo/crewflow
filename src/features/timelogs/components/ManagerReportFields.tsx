@@ -1,16 +1,20 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { CalendarDays, CalendarPlus, Car, Check, ChevronDown, ChevronLeft, ChevronRight, LockKeyhole, Plus, Trash2 } from 'lucide-react';
 import { MEAL_CONFIG, PHASE_CONFIG } from '../../../constants';
 import { KM_RATE } from '../../../data';
 import type { Contractor, Event, Timelog, TimelogDay } from '../../../types';
-import { calculateDayHours, calculateMealAllowance, calculateTotalHours, normalizeMealSelection } from '../../../utils';
-import { createTimelogDayEntryId, getTimelogDayEntryKey, resolveTimelogDayDefaults } from '../services/timelog-day-ui';
+import { calculateDayHours, calculateMealAllowance, calculateTotalHours, isOvernightTimeRange, normalizeMealSelection } from '../../../utils';
+import { buildEventScheduleDays } from '../../events/services/event-schedule';
+import { buildTimelogCalendarDates, createTimelogDayEntryId, getTimelogDayEntryKey, resolveTimelogDayDefaults } from '../services/timelog-day-ui';
 import { displayTimelogHours, displayTimelogMoney } from './timelog-summary-format';
 import './manager-report-fields.css';
 
 export type ManagerReportPage = 'editor' | 'days' | 'costs';
 
 interface ManagerReportFieldsProps {
+  crew?: boolean;
+  selectedDate?: string;
+  onSelectedDateChange?: (date: string) => void;
   timelog: Timelog;
   originalReport?: Timelog;
   event: Event;
@@ -58,23 +62,40 @@ function originalSegmentHint(before: TimelogDay[], after: TimelogDay[]) {
 }
 
 export function ManagerReportFields({ timelog, originalReport, event, contractor, busy, showReviewNoteEditor = true,
-  managerPage, onManagerPageChange, onChange }: ManagerReportFieldsProps) {
+  managerPage, onManagerPageChange, onChange, crew = false, selectedDate, onSelectedDateChange }: ManagerReportFieldsProps) {
   const [initialReport] = useState(timelog);
   const original = originalReport ?? initialReport;
+  const confirmationBefore = crew && timelog.status === 'pending_crew_confirmation' ? timelog.crewConfirmationSnapshot?.before : undefined;
   const [localPage, setLocalPage] = useState<ManagerReportPage>('editor');
-  const [selected, setSelected] = useState(() => timelog.days.map(day => day.d).sort()[0] || event.startDate);
+  const recordedDates = [...new Set(timelog.days.map(day => day.d))].sort();
+  const plannedDates = useMemo(() => {
+    if (!crew) return [];
+    return event.scheduleVersion === 2
+      ? buildEventScheduleDays(event).map(day => day.d)
+      : buildTimelogCalendarDates(event);
+  }, [crew, event]);
+  // A removed interval may be the only record of an extra day outside the planned event.
+  const previousDates = confirmationBefore?.days.map(day => day.d) ?? [];
+  const dates = [...new Set([...recordedDates, ...plannedDates, ...previousDates])].sort();
+  const [localDate, setLocalDate] = useState(() => recordedDates[0] ?? dates[0] ?? event.startDate);
+  const selected = selectedDate || localDate;
   const [addingDate, setAddingDate] = useState(false);
   const [additionalDate, setAdditionalDate] = useState('');
   const page = managerPage ?? localPage;
-  const dates = [...new Set(timelog.days.map(day => day.d))].sort();
   const navigableDates = [...new Set([...dates, selected])].sort();
   const index = navigableDates.indexOf(selected);
   const firstDate = navigableDates[0];
   const lastDate = navigableDates[navigableDates.length - 1];
   const entries = timelog.days.map((day, position) => ({ day, position })).filter(({ day }) => day.d === selected);
   const days = entries.map(({ day }) => day);
-  const originals = original.days.filter(day => day.d === selected);
-  const originalHint = originalSegmentHint(originals, days);
+  const defaultDay = (date: string): TimelogDay => {
+    const defaults = resolveTimelogDayDefaults(date, event);
+    return crew && event.scheduleVersion !== 2 ? defaults : { ...defaults, f: '', t: '' };
+  };
+  // An empty planned date can be edited immediately, but merely opening it must never record hours.
+  const fields = crew && entries.length === 0 ? [{ day: defaultDay(selected), position: -1 }] : entries;
+  const originals = (confirmationBefore ?? original).days.filter(day => day.d === selected);
+  const originalHint = !crew || confirmationBefore ? originalSegmentHint(originals, days) : null;
   const openPage = (next: ManagerReportPage) => {
     setLocalPage(next);
     onManagerPageChange?.(next);
@@ -82,15 +103,20 @@ export function ManagerReportFields({ timelog, originalReport, event, contractor
     setAdditionalDate('');
   };
   const selectDay = (date: string) => {
-    setSelected(date);
+    setLocalDate(date);
+    onSelectedDateChange?.(date);
     openPage('editor');
   };
   const changeEntry = (position: number, patch: Partial<TimelogDay>) => onChange({
-    ...timelog, days: timelog.days.map((day, i) => i === position ? { ...day, ...patch } : day),
+    ...timelog, days: position === -1
+      ? [...timelog.days, { ...defaultDay(selected), ...patch, id: createTimelogDayEntryId() }]
+      : timelog.days.map((day, i) => i === position ? { ...day, ...patch } : day),
   });
   const addEntry = (date: string) => {
-    const defaults = resolveTimelogDayDefaults(date, event);
-    onChange({ ...timelog, days: [...timelog.days, { ...defaults, id: createTimelogDayEntryId(), f: '', t: '' }] });
+    const newEntry = () => ({ ...defaultDay(date), id: createTimelogDayEntryId() });
+    const addingToEmptyCard = crew && page === 'editor' && date === selected && !entries.length;
+    const additions = addingToEmptyCard ? [newEntry(), newEntry()] : [newEntry()];
+    onChange({ ...timelog, days: [...timelog.days, ...additions] });
     selectDay(date);
   };
   return <fieldset disabled={busy} className="manager-report-fields">
@@ -99,9 +125,9 @@ export function ManagerReportFields({ timelog, originalReport, event, contractor
     </button>}
     {page === 'days' && <>
       <header className="mr-subheading">
-        <span className="mr-eyebrow">{contractor.name}</span>
+        <span className="mr-eyebrow">{crew ? [event.job !== event.name && event.job, event.name].filter(Boolean).join(' · ') : contractor.name}</span>
         <h3>{firstDate.slice(0, 7) === lastDate.slice(0, 7) ? monthLabel(firstDate) : monthLabel(firstDate) + ' – ' + monthLabel(lastDate)}</h3>
-        <p>{plural(dates.length, 'vykázaný den', 'vykázané dny', 'vykázaných dní')} · {plural(timelog.days.length, 'časový úsek', 'časové úseky', 'časových úseků')}</p>
+        <p>{plural(recordedDates.length, 'vykázaný den', 'vykázané dny', 'vykázaných dní')} · {plural(timelog.days.length, 'časový úsek', 'časové úseky', 'časových úseků')}</p>
       </header>
       <div className="mr-day-list">{dates.map(date => {
         const shifts = timelog.days.filter(day => day.d === date);
@@ -119,16 +145,16 @@ export function ManagerReportFields({ timelog, originalReport, event, contractor
       </div> : <button type="button" className="mr-add" onClick={() => setAddingDate(true)}><CalendarPlus size={15} /> Přidat další den</button>}
     </>}
     {page === 'editor' && <>
-      <div className="mr-day-nav">
+      {(!crew || navigableDates.length > 1) && <div className="mr-day-nav">
         <button type="button" aria-label="Předchozí den" disabled={index === 0} onClick={() => selectDay(navigableDates[index - 1])}><ChevronLeft size={16} /></button>
         <button className="mr-day-current" type="button" aria-label="Vybrat den" onClick={() => openPage('days')}>
           <CalendarDays size={15} /><strong>{shortDate(selected)}</strong><small>{index + 1} / {navigableDates.length}</small><ChevronDown size={14} />
         </button>
         <button type="button" aria-label="Další den" disabled={index === navigableDates.length - 1} onClick={() => selectDay(navigableDates[index + 1])}><ChevronRight size={16} /></button>
-      </div>
+      </div>}
       <section className="mr-segments" aria-label="Úseky vybraného dne">
-        <div className="mr-section-heading"><h3>{formatDate(selected, { weekday: 'long' })}</h3><small>Celkem {displayTimelogHours(calculateTotalHours(days))}</small></div>
-        {entries.map(({ day, position }, n) => <fieldset className="mr-segment" key={getTimelogDayEntryKey(day, position)} aria-label={'Úsek ' + (n + 1)}>
+        <div className="mr-section-heading"><h3>{formatDate(selected, crew && navigableDates.length === 1 ? { weekday: 'long', day: 'numeric', month: 'long' } : { weekday: 'long' })}</h3><small>Celkem {displayTimelogHours(calculateTotalHours(days))}</small></div>
+        {fields.map(({ day, position }, n) => <fieldset className="mr-segment" key={crew && !n ? selected : getTimelogDayEntryKey(day, position)} aria-label={'Úsek ' + (n + 1)}>
           <div className="mr-segment-toolbar">
             <span className="mr-eyebrow">Úsek {n + 1}</span>
             <label className="mr-choice"><span aria-hidden="true">{phaseLabel(day)}</span><ChevronDown size={11} />
@@ -137,19 +163,24 @@ export function ManagerReportFields({ timelog, originalReport, event, contractor
                 {PHASE_CONFIG.map(phase => <option key={phase.type} value={phase.type}>{phase.label}</option>)}
               </select>
             </label>
-            <button type="button" className="mr-remove" aria-label={'Odebrat úsek ' + (n + 1)} disabled={Boolean(day.note?.trim())}
-              title={day.note?.trim() ? 'Úsek s původní poznámkou crew musí zůstat ve výkazu.' : undefined}
+            <button type="button" className="mr-remove" aria-label={'Odebrat úsek ' + (n + 1)} disabled={position < 0 || (!crew && Boolean(day.note?.trim()))}
+              title={!crew && day.note?.trim() ? 'Úsek s původní poznámkou crew musí zůstat ve výkazu.' : undefined}
               onClick={() => onChange({ ...timelog, days: timelog.days.filter((_, i) => i !== position) })}><Trash2 size={15} /></button>
           </div>
           <div className="mr-times">{(['f', 't'] as const).map(key => <label key={key}>
             <span>{key === 'f' ? 'Od' : 'Do'}</span>
-            <strong className="mr-touch-time" aria-hidden="true">{day[key] || '–:–'}</strong>
-            <input type="time" aria-label={key === 'f' ? 'Od' : 'Do'} value={day[key]} onChange={e => changeEntry(position, { [key]: e.target.value })} />
+            <strong className="mr-touch-time" aria-hidden="true">{day[key] ? day[key].padStart(5, '0') : '–:–'}</strong>
+            <input type="time" aria-label={key === 'f' ? 'Od' : 'Do'} value={day[key] && day[key].padStart(5, '0')} onChange={e => changeEntry(position, { [key]: e.target.value })} />
           </label>)}<strong>{displayTimelogHours(calculateDayHours(day.f, day.t))}</strong></div>
+          {crew && isOvernightTimeRange(day.f, day.t) && <small className="text-xs text-[var(--nodu-text-soft)]">Konec následující den</small>}
         </fieldset>)}
         <button type="button" className="mr-add" onClick={() => addEntry(selected)}><Plus size={15} />Přidat časový úsek</button>
         {originalHint && <p className="mr-original-hint">{originalHint}</p>}
       </section>
+      {crew && navigableDates.length === 1 && <button className="mr-back" type="button" onClick={() => {
+        openPage('days');
+        setAddingDate(true);
+      }}><CalendarPlus size={15} /> Přidat další den</button>}
       <div className="mr-links">
         <button type="button" onClick={() => openPage('costs')}>Jídlo a poznámky ke dni <ChevronRight size={15} /></button>
         <button type="button" onClick={() => openPage('costs')}>Cestovné za celý výkaz <strong>{timelog.km.toLocaleString('cs-CZ')} km <ChevronRight size={12} /></strong></button>
@@ -157,13 +188,13 @@ export function ManagerReportFields({ timelog, originalReport, event, contractor
     </>}
     {page === 'costs' && <>
       <header className="mr-subheading">
-        <span className="mr-eyebrow">{contractor.name}</span>
+        <span className="mr-eyebrow">{crew ? [event.job !== event.name && event.job, event.name].filter(Boolean).join(' · ') : contractor.name}</span>
         <h3>{formatDate(selected, { weekday: 'long', day: 'numeric', month: 'long' })}</h3>
         <p>{event.name} · {plural(entries.length, 'časový úsek', 'časové úseky', 'časových úseků')}</p>
       </header>
       {event.mealAllowanceEnabled && <section>
         <div className="mr-section-heading"><h3>Stravné</h3><small>Povoleno pro tuto akci</small></div>
-        {entries.map(({ day, position }, n) => {
+        {fields.map(({ day, position }, n) => {
           const selectedMeals = normalizeMealSelection(day);
           const mealValue = selectedMeals.join(',');
           const mealNames = MEAL_CONFIG.filter(meal => selectedMeals.includes(meal.type)).map(meal => meal.label).join(' + ');
@@ -189,13 +220,20 @@ export function ManagerReportFields({ timelog, originalReport, event, contractor
           <span>× {KM_RATE.toLocaleString('cs-CZ', { minimumFractionDigits: 2 })} Kč = {displayTimelogMoney(timelog.km * KM_RATE)}</span>
         </div>
       </section>
-      <section aria-label="Poznámka Crew" className="mr-crew-note">
+      {crew ? <section aria-label="Poznámky crew" className="mr-crew-notes">
+        <div className="mr-section-heading"><h3>Poznámky ke dni</h3></div>
+        {fields.map(({ day, position }, n) => <label key={!n ? selected : getTimelogDayEntryKey(day, position)}>
+          {fields.length > 1 ? `Úsek ${n + 1} · ${timeRange(day)}` : 'Poznámka ke dni'}
+          <textarea aria-label={`Poznámka k úseku ${n + 1}`} value={day.note ?? ''} onChange={e => changeEntry(position, { note: e.target.value })} />
+        </label>)}
+        <label>Poznámka k výkazu<textarea value={timelog.note} onChange={e => onChange({ ...timelog, note: e.target.value })} /></label>
+      </section> : <section aria-label="Poznámka Crew" className="mr-crew-note">
         <h4><LockKeyhole size={14} />{contractor.name} · Poznámka Crew</h4>
         {original.note && <p>{original.note}</p>}
         {originals.filter(day => day.note?.trim()).map((day, index) => <p key={getTimelogDayEntryKey(day, index)}>{timeRange(day)} · {day.note}</p>)}
         {!original.note && !originals.some(day => day.note?.trim()) && <p>Crew nepřidala poznámku.</p>}
-      </section>
-      {showReviewNoteEditor && <label className="mr-review-note">Důvod úpravy pro crew
+      </section>}
+      {!crew && showReviewNoteEditor && <label className="mr-review-note">Důvod úpravy pro crew
         <textarea aria-label="Poznámka pro Crew" value={timelog.reviewNote ?? ''} onChange={e => onChange({ ...timelog, reviewNote: e.target.value })} />
       </label>}
     </>}

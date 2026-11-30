@@ -4,9 +4,9 @@ import { Check, ChevronLeft, ChevronRight, Plus, Trash2, X } from 'lucide-react'
 import { MEAL_CONFIG, PHASE_CONFIG } from '../../constants';
 import { KM_RATE } from '../../data';
 import { calculateDayHours, calculateMealAllowance, calculateTotalHours, formatCurrency, isOvernightTimeRange, normalizeMealSelection } from '../../utils';
-import { buildTimelogChangeSummary } from '../timelogs/services/timelog-change-summary';
+import { CrewReportNotice } from '../timelogs/components/TimelogCorrectionNotice';
 import { buildEventScheduleDays } from '../events/services/event-schedule';
-import { canEditTimelog, correctionReviewStatus, canSeeTimelogNote } from '../timelogs/services/timelog-permissions';
+import { canEditTimelog, canSeeTimelogNote } from '../timelogs/services/timelog-permissions';
 import { buildTimelogCalendarDates, createTimelogDayEntryId, getTimelogDayEntryKey, isDateInEventRange, removeTimelogDayEntry, resolveTimelogDayDefaults, upsertTimelogDay } from '../timelogs/services/timelog-day-ui';
 import type { Contractor, Event, Role, Timelog, TimelogDay, TimelogMeal, TimelogType } from '../../types';
 import { Button } from '../../components/ui/button';
@@ -380,12 +380,6 @@ const EvidenceSectionFields = ({ timelog: editingTimelog, event, contractor, rol
   const totalMealAllowance = calculateMealAllowance(displayDays, { enabled: mealAllowanceEnabled });
   const totalCompensation = totalHours * contractor.rate + draftKm * KM_RATE + totalMealAllowance;
   const isCrewHeadCorrection = role === 'crewhead' && editingTimelog.status === 'pending_ch';
-  const changeSummary = buildTimelogChangeSummary(editingTimelog);
-  const showCrewConfirmationChanges = editingTimelog.status === 'pending_crew_confirmation' && changeSummary.length > 0;
-  const showReturnedNotice = editingTimelog.status === 'rejected';
-  const correctionNote = editingTimelog.reviewNote?.trim() || '';
-  const returnedNote = editingTimelog.reviewNote?.trim() || '';
-
   const emit = (next: Timelog) => {
     if (!isReadOnly && !busy) onChange(next);
   };
@@ -465,42 +459,7 @@ const EvidenceSectionFields = ({ timelog: editingTimelog, event, contractor, rol
             </div>
           </div>
 
-          {showCrewConfirmationChanges && (
-            <div className="nodu-mobile-timelog-change-summary">
-              <div className="nodu-mobile-timelog-change-summary-header">
-                <span>{correctionReviewStatus(editingTimelog) === 'pending_coo' ? 'Upraveno COO' : 'Upraveno CH'}</span>
-                <span>Čeká na tvoje potvrzení</span>
-              </div>
-              <div className="nodu-mobile-timelog-change-summary-list">
-                {changeSummary.map((change) => (
-                  <div key={change} className="nodu-mobile-timelog-change-summary-row">
-                    {change}
-                  </div>
-                ))}
-                {correctionNote && (
-                  <div className="nodu-mobile-timelog-change-summary-row nodu-mobile-timelog-change-summary-row--note">
-                    {correctionNote}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {showReturnedNotice && (
-            <div className="nodu-mobile-timelog-change-summary nodu-mobile-timelog-change-summary--returned">
-              <div className="nodu-mobile-timelog-change-summary-header">
-                <span>Vráceno k opravě</span>
-                <span>Uprav výkaz a odešli ho znovu ke kontrole.</span>
-              </div>
-              {returnedNote && (
-                <div className="nodu-mobile-timelog-change-summary-list">
-                  <div className="nodu-mobile-timelog-change-summary-row">
-                    {returnedNote}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
+          <CrewReportNotice report={editingTimelog} />
 
           {readOnlyCopy ? (
             <TimelogReportSummary

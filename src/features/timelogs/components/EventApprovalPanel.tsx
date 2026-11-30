@@ -7,7 +7,7 @@ import type { Event, Role, Timelog } from '../../../types';
 import { calculateTotalHours } from '../../../utils';
 import { getTimelogStatusLabel } from '../services/timelog-status-labels';
 import { TimelogReviewContent } from './TimelogReviewDialog';
-import { displayTimelogHours, displayTimelogMoney } from './timelog-summary-format';
+import { approvalPeriod, displayTimelogHours, displayTimelogMoney } from './timelog-summary-format';
 import { eventApprovalDays, eventAttendance, eventReportRows, queueLabel,
   type ApprovalDay, type DayRow, type ReportRow, type RosterMember } from './event-approval-overview';
 import './event-approval-panel.css';
@@ -43,21 +43,8 @@ const plural = (n: number, one: string, few: string, many: string) => n === 1 ? 
 const countReports = (n: number) => `${n} ${plural(n, 'výkaz', 'výkazy', 'výkazů')}`;
 const sumHours = (rows: ReportRow[]) => rows.reduce((sum, row) => sum + calculateTotalHours(row.report.days), 0);
 const dateFormat = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('cs-CZ', { ...options, timeZone: 'UTC' });
-const monthDate = dateFormat({ day: 'numeric', month: 'long' });
-const yearDate = dateFormat({ day: 'numeric', month: 'long', year: 'numeric' });
 const weekdayDate = dateFormat({ weekday: 'short', day: 'numeric', month: 'numeric' });
 const fullDate = dateFormat({ day: 'numeric', month: 'numeric', year: 'numeric' });
-
-function eventPeriod(event: Event, year: boolean) {
-  const from = new Date(event.startDate);
-  const to = new Date(event.endDate);
-  if (!Number.isFinite(from.valueOf())) return 'Termín není vyplněný';
-  const fmt = year ? yearDate : monthDate;
-  if (!Number.isFinite(to.valueOf()) || event.startDate === event.endDate) return fmt.format(from);
-  if (from.getUTCFullYear() !== to.getUTCFullYear()) return `${yearDate.format(from)} – ${yearDate.format(to)}`;
-  if (from.getUTCMonth() === to.getUTCMonth()) return `${from.getUTCDate()}.–${fmt.format(to)}`;
-  return `${monthDate.format(from)} – ${fmt.format(to)}`;
-}
 
 function AttendanceProgress({ expected, approved, pending }: { expected: number; approved: number; pending: number }) {
   if (!expected) return null;
@@ -115,7 +102,9 @@ function PeopleSection({ rows, title, ...props }: RowProps & { rows: ReportRow[]
   if (!rows.length) return null;
   return <div className="approval-people">
     {title && <div className="approval-group-heading"><h3>{title}</h3><span>{displayTimelogHours(sumHours(rows))} celkem</span></div>}
-    {rows.map((row, index) => <ReportButton key={reviewIdentity(row.report)} row={row} index={index} {...props} />)}
+    <div className="approval-people-cards">
+      {rows.map((row, index) => <ReportButton key={reviewIdentity(row.report)} row={row} index={index} {...props} />)}
+    </div>
   </div>;
 }
 
@@ -239,7 +228,7 @@ export function EventApprovalPanel({ event, reports, visibleReports, actionableI
       </> : <>
         <div className="approval-card-line"><span className="approval-job">{event.job}</span>
           <ArrowUpRight size={17} aria-hidden="true" className={fresh ? 'approval-accent' : ''} /></div>
-        <h2>{event.name}</h2><p>{eventPeriod(event, false)}</p>
+        <h2>{event.name}</h2><p>{approvalPeriod(event.startDate, event.endDate, false)}</p>
         <div className="approval-card-line"><span className="approval-pill" data-tone={mine ? 'pending' : 'muted'}>{status}</span>
           {mine > 0 && <strong>{displayTimelogHours(hours)}</strong>}</div>
         {fresh > 0 && !allFresh && <p>{fresh} nově ve frontě</p>}
@@ -272,7 +261,7 @@ export function EventApprovalPanel({ event, reports, visibleReports, actionableI
     <div className="approval-event-content">
       <div className="approval-heading">
         <div className="approval-card-line"><span className="approval-job">{event.job}</span><span className="approval-pill" data-tone="muted">{ROLE_SHORT_LABELS[role]}</span></div>
-        <h1>{event.name}</h1><p>{eventPeriod(event, true)}</p>
+        <h1>{event.name}</h1><p>{approvalPeriod(event.startDate, event.endDate, true)}</p>
       </div>
       <section aria-label="Účast za celou akci" className={`approval-summary${missing ? ' approval-summary--partial' : ''}`}>
         <div className="approval-summary-lead"><strong>{summaryCount}</strong><div>

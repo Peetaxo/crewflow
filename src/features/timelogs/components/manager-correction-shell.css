@@ -1,0 +1,38 @@
+.correction-body { gap: 11px; }
+.correction-person { display: grid; gap: 4px; color: var(--nodu-text-soft); }
+.correction-person .correction-event {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .7px;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+.correction-person h3 {
+  color: var(--nodu-text);
+  font-size: 25px;
+  font-weight: 700;
+  letter-spacing: -1px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.correction-person p { font-size: 12px; font-weight: 500; line-height: 1.3; }
+.correction-reason { display: grid; gap: 7px; color: var(--nodu-text); font-size: 13px; font-weight: 600; }
+.correction-reason textarea { min-height: 76px; font-size: 14px; font-weight: 400; }
+.correction-next { color: var(--nodu-text-soft); font-size: 13px; }
+.correction-discard {
+  position: fixed;
+  z-index: 95;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(26rem, calc(100% - 32px));
+  padding: 20px;
+  border: 1px solid var(--nodu-border);
+  border-radius: 18px;
+  background: var(--nodu-paper);
+  color: var(--nodu-text);
+}
+.correction-discard h2 { font-size: 18px; font-weight: 700; }
+.correction-discard p { margin: 6px 0 16px; color: var(--nodu-text-soft); font-size: 14px; }
+.correction-discard > div { display: flex; flex-wrap: wrap; gap: 8px; }

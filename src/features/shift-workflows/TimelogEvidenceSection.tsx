@@ -1,5 +1,5 @@
 import React from 'react';
-import { ManagerReportFields } from '../timelogs/components/ManagerReportFields';
+import { ManagerReportFields, type ManagerReportPage } from '../timelogs/components/ManagerReportFields';
 import { Check, ChevronLeft, ChevronRight, Plus, Trash2, X } from 'lucide-react';
 import { MEAL_CONFIG, PHASE_CONFIG } from '../../constants';
 import { KM_RATE } from '../../data';
@@ -16,6 +16,9 @@ import { TimelogReportSummary } from './timelog-evidence-presentation';
 
 export interface TimelogEvidenceSectionProps {
   timelog: Timelog;
+  originalReport?: Timelog;
+  managerPage?: ManagerReportPage;
+  onManagerPageChange?: (page: ManagerReportPage) => void;
   event: Event;
   contractor: Contractor;
   role: Role;

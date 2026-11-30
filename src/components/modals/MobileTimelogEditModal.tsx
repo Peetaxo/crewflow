@@ -8,7 +8,8 @@ import { calculateMealAllowance, calculateTotalHours, normalizeMealSelection } f
 import { getTimelogDependencies, reloadTimelogForEditor, saveTimelog, updateTimelogStatuses } from '../../features/timelogs/services/timelogs.service';
 import { canEditTimelog, canSubmitTimelog, correctionReviewStatus } from '../../features/timelogs/services/timelog-permissions';
 import { getTimelogReviewKey } from '../../features/timelogs/services/timelog-approval-state';
-import { CorrectionPreview, TimelogCorrectionNotice } from '../../features/timelogs/components/TimelogCorrectionNotice';
+import { SingleCorrectionDialog } from '../../features/timelogs/components/SingleCorrectionDialog';
+import { TimelogCorrectionNotice } from '../../features/timelogs/components/TimelogCorrectionNotice';
 import type { Contractor, Event, Role, Timelog } from '../../types';
 import { listenForEdgeSwipe } from '../../lib/edge-swipe-touch';
 import { Button } from '../ui/button';
@@ -95,7 +96,7 @@ const MobileTimelogSession = ({ initialTimelog, event, contractor, role, actorPr
   const latestDraftRef = React.useRef(initialTimelog);
   const [editorSessionKey] = React.useState(() => String(initialTimelog.supabaseId ?? initialTimelog.id));
   const [isSubmitReviewOpen, setIsSubmitReviewOpen] = React.useState(false);
-  const [reviewingChanges, setReviewingChanges] = React.useState(false);
+  const [originalReport, setOriginalReport] = React.useState(initialTimelog);
   const [disputing, setDisputing] = React.useState(false);
   const [disputeReason, setDisputeReason] = React.useState('');
   const [autosaveState, setAutosaveState] = React.useState<AutosaveState>('idle');
@@ -221,7 +222,7 @@ const MobileTimelogSession = ({ initialTimelog, event, contractor, role, actorPr
   const totalHours = calculateTotalHours(displayDays);
   const totalMealAllowance = calculateMealAllowance(displayDays, { enabled: mealAllowanceEnabled });
   const totalCompensation = totalHours * contractor.rate + draftKm * KM_RATE + totalMealAllowance;
-  const saveButtonLabel = isManagerCorrection ? (reviewingChanges ? 'Odeslat k potvrzení Crew' : 'Zkontrolovat úpravy') : isCrewWorkflow ? 'Uložit výkaz' : 'Uložit změny';
+  const saveButtonLabel = isCrewWorkflow ? 'Uložit výkaz' : 'Uložit změny';
   const submitButtonLabel = editingTimelog.status === 'pending_crew_confirmation' ? 'Potvrdit a odeslat'
     : editingTimelog.status === 'rejected' ? 'Odeslat znovu' : 'Odeslat ke kontrole';
   const submitDialogTitle = editingTimelog.status === 'pending_crew_confirmation' ? 'Potvrdit úpravy?'
@@ -278,6 +279,7 @@ const MobileTimelogSession = ({ initialTimelog, event, contractor, role, actorPr
       if (retiredRef.current) return;
       latestDraftRef.current = current;
       lastAutosavedSignatureRef.current = getTimelogDraftSignature(current);
+      setOriginalReport(current);
       setDraft(current);
       setEditingTimelog(current);
       setIsSubmitReviewOpen(false);
@@ -435,6 +437,24 @@ const MobileTimelogSession = ({ initialTimelog, event, contractor, role, actorPr
       : 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease',
   } as React.CSSProperties;
 
+  const feedback = saveError && (
+    <div role="alert" className="rounded-2xl border border-[color:var(--nodu-border)] p-4 text-sm">
+      <p>{saveError}</p>
+      <p className="mt-1">Načtením aktuální verze nahradíte rozepsané úpravy.</p>
+      <Button type="button" variant="outline" className="mt-2" disabled={isSaving} onClick={() => { void reloadCurrentTimelog(); }}>
+        Načíst aktuální verzi
+      </Button>
+    </div>
+  );
+
+  if (isManagerCorrection) {
+    const dirty = getTimelogDraftSignature(originalReport) !== getTimelogDraftSignature(editingTimelog)
+      || (originalReport.reviewNote ?? '') !== (editingTimelog.reviewNote ?? '');
+    return <SingleCorrectionDialog key={originalReport.updatedAt} original={originalReport} draft={editingTimelog}
+      event={event} contractor={contractor} role={role} actorProfileId={actorProfileId} busy={isSaving}
+      dirty={dirty} feedback={feedback} onChange={handleChange} onClose={closeEditor} onSubmit={handleSaveDraft} />;
+  }
+
   return (
     <div className="nodu-mobile-timelog-layer fixed inset-0 z-[90] flex items-end">
       <section
@@ -486,20 +506,12 @@ const MobileTimelogSession = ({ initialTimelog, event, contractor, role, actorPr
         </header>
 
         <fieldset disabled={isSaving} aria-busy={isSaving} className="contents">
-        {saveError && (
-          <div role="alert" className="rounded-2xl border border-[color:var(--nodu-border)] p-4 text-sm">
-            <p>{saveError}</p>
-            <p className="mt-1">Načtením aktuální verze nahradíte rozepsané úpravy.</p>
-            <Button type="button" variant="outline" className="mt-2" onClick={() => { void reloadCurrentTimelog(); }}>
-              Načíst aktuální verzi
-            </Button>
-          </div>
-        )}
+        {feedback}
         <div className="mx-auto min-h-0 w-full max-w-4xl flex-1 overflow-y-auto px-3 pt-3 touch-pan-y touch-pinch-zoom">
         <TimelogCorrectionNotice report={editingTimelog} />
         {disputing && <label className="block space-y-2 p-4 text-sm font-semibold">Důvod nesouhlasu
           <textarea autoFocus value={disputeReason} onChange={e => setDisputeReason(e.target.value)} className="block w-full rounded-xl border p-3 text-[var(--nodu-text)]" /></label>}
-        {reviewingChanges ? <CorrectionPreview before={initialTimelog} after={editingTimelog} reason={editingTimelog.reviewNote ?? ''} /> : <TimelogEvidenceSection
+        <TimelogEvidenceSection
           timelog={editingTimelog}
           event={event}
           contractor={contractor}
@@ -508,7 +520,7 @@ const MobileTimelogSession = ({ initialTimelog, event, contractor, role, actorPr
           busy={isSaving}
           editorSessionKey={editorSessionKey}
           onChange={handleChange}
-        />}
+        />
         </div>
         {editingTimelog.status === 'draft' && autosaveState !== 'idle' && (
           <div className="nodu-mobile-timelog-day-feedback" aria-live="polite">
@@ -524,7 +536,6 @@ const MobileTimelogSession = ({ initialTimelog, event, contractor, role, actorPr
           {role === 'crew' && editingTimelog.status === 'pending_crew_confirmation' && <Button variant="outline" disabled={isSaving}
             onClick={() => setDisputing(!disputing)}>{disputing ? 'Zrušit nesouhlas' : 'Nesouhlasím se změnou'}</Button>}
           {disputing && <Button disabled={isSaving || !disputeReason.trim()} onClick={() => { void submitDispute(); }}>Odeslat nesouhlas</Button>}
-          {reviewingChanges && <Button variant="outline" onClick={() => setReviewingChanges(false)}>Zpět na úpravy</Button>}
           {!disputing && (readOnlyCopy ? (
             <div className="nodu-mobile-timelog-readonly-footer" aria-live="polite">
               <span>{readOnlyCopy.title}</span>
@@ -534,8 +545,8 @@ const MobileTimelogSession = ({ initialTimelog, event, contractor, role, actorPr
             <Button
               type="button"
               variant={canSubmitCurrentTimelog ? 'outline' : 'default'}
-              onClick={isManagerCorrection && !reviewingChanges ? () => setReviewingChanges(true) : handleSaveDraft}
-              disabled={isSaving || isManagerCorrection && !editingTimelog.reviewNote?.trim()}
+              onClick={handleSaveDraft}
+              disabled={isSaving}
             >
               <Save size={16} /> {saveButtonLabel}
             </Button>

@@ -146,6 +146,9 @@ vi.mock('../modals/DeleteConfirmModal', () => ({
 vi.mock('./AppDataFreshness', () => ({ default: () => <div data-testid="data-freshness" /> }));
 
 import AppLayout from './AppLayout';
+vi.mock('../../features/notifications/NotificationCenter', () => ({
+  NotificationBell: () => <button>Upozornění</button>, NotificationCenter: () => null,
+}));
 
 describe('AppLayout shell', () => {
   beforeEach(() => {
@@ -201,6 +204,14 @@ describe('AppLayout shell', () => {
     render(<AppLayout />);
     expect(screen.queryByRole('heading', { name: 'Jak používat nodu' })).not.toBeInTheDocument();
     expect(screen.getByTestId('dashboard-view')).toBeVisible();
+  });
+
+  it('keeps a global bell out of the mobile approvals screen', () => {
+    mockIsMobile = true;
+    mockAppContext.currentTab = 'timelogs';
+    render(<AppLayout />);
+    expect(screen.getByTestId('timelogs-view')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Upozornění' })).not.toBeInTheDocument();
   });
 
   it('mounts scoped freshness feedback inside the page content', () => {

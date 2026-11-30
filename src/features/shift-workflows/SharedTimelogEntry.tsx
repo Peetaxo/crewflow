@@ -1,3 +1,4 @@
+import * as Dialog from '@radix-ui/react-dialog';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useAppContext } from '../../context/useAppContext';
 import { Button } from '../../components/ui/button';
@@ -69,12 +70,15 @@ function EvidenceLoadSession({ workflows, opened, onClose, legacy }: {
   if (state?.data.legacy) return legacy;
   if (state) return <EvidenceSessionHost key={state.key} data={state.data} signal={state.signal} workflows={workflows}
     onClose={onClose} onReload={() => { void load(); }} sessionKey={`${workflows.scopeKey}:${state.key}`} />;
-  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-label="Načítání evidence">
-    <div className="w-full max-w-md space-y-4 rounded-2xl bg-[rgb(var(--nodu-paper-rgb))] p-6 text-[var(--nodu-text)]">
+  return <Dialog.Root open onOpenChange={open => { if (!open) onClose(); }}><Dialog.Portal>
+    <Dialog.Overlay className="fixed inset-0 z-[92] bg-black/40" />
+    <Dialog.Content aria-describedby={undefined} className="fixed left-1/2 top-1/2 z-[93] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 space-y-4 rounded-2xl bg-[rgb(var(--nodu-paper-rgb))] p-6 text-[var(--nodu-text)]"
+      onCloseAutoFocus={e => e.preventDefault()}>
+      <Dialog.Title className="sr-only">Načítání evidence</Dialog.Title>
       {error ? <><p role="alert">{error}</p><Button onClick={() => { void load(); }}>Zkusit načíst znovu</Button></> : <p role="status">Načítání společné evidence…</p>}
       <Button variant="outline" onClick={onClose}>Zavřít</Button>
-    </div>
-  </div>;
+    </Dialog.Content>
+  </Dialog.Portal></Dialog.Root>;
 }
 
 export default function SharedTimelogEntry({ legacy }: { legacy: ReactNode }) {

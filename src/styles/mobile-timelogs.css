@@ -986,9 +986,7 @@
 }
 
 /* Detail pages own their bottom actions and safe area. */
-body:has([data-approval-detail], [data-approval-report]) .nodu-mobile-crew-nav,
-body:has([data-approval-report]) .nodu-mobile-notification-control,
-.nodu-page-frame--mobile-crew:has([data-approval-queue-shell], [data-approval-detail]) .nodu-mobile-notification-control {
+body:has([data-approval-detail], [data-approval-report]) .nodu-mobile-crew-nav {
   display: none;
 }
 

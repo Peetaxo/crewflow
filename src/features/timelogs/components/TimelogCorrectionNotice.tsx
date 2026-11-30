@@ -14,12 +14,12 @@ export function TimelogCorrectionNotice({ report }: { report: Timelog }) {
   </section>;
 }
 
-export function CorrectionPreview({ before, after, reason }: { before: Timelog; after: Timelog; reason: string }) {
+export function CorrectionPreview({ before, after, reason }: { before: Timelog; after: Timelog; reason?: string }) {
   const changes = buildTimelogChangeSummary({ ...after,
     crewConfirmationSnapshot: { changedAt: before.updatedAt ?? '', before: { days: before.days, note: before.note, km: before.km } } });
-  return <section aria-label="Kontrola úprav" className="space-y-2 rounded-xl border border-[var(--nodu-border)] p-4 text-sm">
-    <h3 className="font-semibold">Kontrola úprav</h3>
+  return <section aria-label="Změny ve výkazu" className="space-y-2 rounded-xl border border-[var(--nodu-border)] p-4 text-sm">
+    <h3 className="font-semibold">Změny ve výkazu</h3>
     {changes.map(change => <p key={change}>{change}</p>)}
-    <p className="whitespace-pre-wrap">Důvod pro crew · {reason}</p>
+    {reason && <p className="whitespace-pre-wrap">Důvod pro crew · {reason}</p>}
   </section>;
 }

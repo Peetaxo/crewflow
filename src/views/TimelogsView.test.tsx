@@ -678,7 +678,7 @@ describe('TimelogsView', () => {
     const { default: TimelogsView } = await import('./TimelogsView');
     render(<TimelogsView />);
     expect(screen.getByRole('button', { name: 'Čeká na mě (6)', pressed: true })).toBeInTheDocument();
-    expect(screen.getByText('6 akcí')).toBeInTheDocument();
+    expect(await screen.findByText('6 akcí')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /^Otevřít akci / })).toHaveLength(6);
     openEvent('Akce 3');
     expect(screen.queryByRole('searchbox')).toBeNull();

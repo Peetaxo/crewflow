@@ -15,6 +15,7 @@ import { getProjects, subscribeToProjectChanges } from '../features/projects/ser
 import { getContractors, subscribeToCrewChanges } from '../features/crew/services/crew.service';
 import { categorizeCrewTimelogs, resolveNextShiftDisplay, resolveShiftProject } from '../features/crew/services/crew-shift-display';
 import MobileSettingsButton from '../components/layout/MobileSettingsButton';
+import { NotificationBell } from '../features/notifications/NotificationCenter';
 import { buildTimelogChangeSummary } from '../features/timelogs/services/timelog-change-summary';
 
 const formatActionRequiredCount = (count: number) => {
@@ -84,6 +85,7 @@ const calculateTimelogPayoutAmount = (timelog: Timelog, contractor: Contractor |
 
 const MyShiftsView = () => {
   const {
+    role,
     darkMode,
     searchQuery,
     setCurrentTab,
@@ -285,7 +287,10 @@ const MyShiftsView = () => {
           <h1 className="nodu-my-shifts-title">Přehled</h1>
           <p className="nodu-my-shifts-lead">Vítejte zpět, {displayName}</p>
         </div>
-        <MobileSettingsButton />
+        <div className="flex items-center gap-1">
+          {role === 'crew' && <NotificationBell />}
+          <MobileSettingsButton />
+        </div>
       </div>
 
       <section className="nodu-my-shifts-next-card" aria-labelledby="my-shifts-next-title">

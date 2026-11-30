@@ -47,7 +47,7 @@ export function MobileApprovalHistory({ reports, event, role, countLabel, findPe
   const visible = hidden && !expanded ? [...other, ...approved.slice(0, previewCount)] : rows;
   return <section aria-label={event.name}>
     <div className="approval-people-heading"><h2>{event.name}</h2><span>{countLabel}</span></div>
-    <div className="approval-people-rows">{visible.map(({ report, name, bucket }) => {
+    <div className="approval-people-cards approval-people-rows">{visible.map(({ report, name, bucket }) => {
       const initials = findPerson(report.contractorProfileId)?.ii || name.split(/\s+/).slice(0, 2).map(word => word[0]).join('');
       let status = getTimelogStatusLabel(report.status);
       if (report.status === 'pending_ch') status = 'Čeká na CH';

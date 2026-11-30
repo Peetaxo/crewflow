@@ -22,6 +22,7 @@ import { useInvoicesQuery } from '../features/invoices/queries/useInvoicesQuery'
 import { getTimelogReviewKey } from '../features/timelogs/services/timelog-approval-state';
 import DashboardApprovalRow from './DashboardApprovalRow';
 import DashboardPriorities from './DashboardPriorities';
+import { NotificationBell } from '../features/notifications/NotificationCenter';
 import { canReviewEventReport } from '../features/timelogs/services/timelog-permissions';
 import { splitEventRounds } from '../features/shift-workflows/approval-inbox';
 
@@ -330,7 +331,11 @@ const DashboardView = () => {
     return (
       <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="nodu-management-overview-mobile dashboard-priorities">
         <header className="nodu-management-overview-header">
-          <div className="dashboard-mobile-bar"><h1><img src="/nodu-mark.svg" alt="" />Přehled</h1><span>{role === 'crewhead' ? 'CH' : 'COO'}</span></div>
+          <div className="dashboard-mobile-bar">
+            <h1><img src="/nodu-mark.svg" alt="" />Přehled</h1>
+            <span>{role === 'crewhead' ? 'CH' : 'COO'}</span>
+            <NotificationBell />
+          </div>
           <time dateTime={format(currentDate, 'yyyy-MM-dd')}>{format(currentDate, 'EEEE d. MMMM', { locale: cs })}</time>
           <p className="dashboard-greeting">Dobrý den</p>
         </header>
@@ -437,7 +442,10 @@ const DashboardView = () => {
     <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="nodu-dashboard-shell">
       <div className="mb-6">
         <p className="nodu-dashboard-kicker">Pilot overview</p>
-        <h1 className="nodu-dashboard-heading">Dashboard</h1>
+        <div className="flex items-center justify-between gap-3">
+          <h1 className="nodu-dashboard-heading">Dashboard</h1>
+          <NotificationBell />
+        </div>
         <p className="nodu-dashboard-lead">
           {roleLabel} · <time dateTime={monthStart.slice(0, 7)}>{monthLabel}</time>
         </p>

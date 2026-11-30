@@ -14,12 +14,13 @@ vi.mock('../../context/useAppContext', () => ({ useAppContext: () => ({
   setSelectedProjectIdForStats: vi.fn(), setSelectedClientIdForStats: vi.fn(),
 }) }));
 vi.mock('./useNavBadgeCounts', () => ({ useNavBadgeCounts: () => ({}) }));
-vi.mock('../../features/notifications/NotificationCenter', () => ({ NotificationBell: () => null }));
+vi.mock('../../features/notifications/NotificationCenter', () => ({ NotificationBell: () => <button>Upozornění</button> }));
 
 describe('Sidebar role controls', () => {
   it.each([false, true])('has no self-role buttons when collapsed=%s', collapsed => {
     state.collapsed = collapsed;
     render(<Sidebar />);
+    expect(screen.queryByRole('button', { name: 'Upozornění' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'CrewHead' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'COO' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Nastaveni/ })).toBeInTheDocument();

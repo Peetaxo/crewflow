@@ -12,3 +12,17 @@ export function timelogPeriod(timelog: Timelog) {
   const range = dates.length === 1 ? formatShortDate(last) : `${formatShortDate(dates[0])} – ${formatShortDate(last)}`;
   return `${range} ${last.slice(0, 4)}`;
 }
+
+const monthDate = new Intl.DateTimeFormat('cs-CZ', { timeZone: 'UTC', day: 'numeric', month: 'long' });
+const yearDate = new Intl.DateTimeFormat('cs-CZ', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' });
+
+export function approvalPeriod(startDate: string, endDate: string, year: boolean) {
+  const from = new Date(startDate);
+  const to = new Date(endDate);
+  if (!Number.isFinite(from.valueOf())) return 'Termín není vyplněný';
+  const fmt = year ? yearDate : monthDate;
+  if (!Number.isFinite(to.valueOf()) || startDate === endDate) return fmt.format(from);
+  if (from.getUTCFullYear() !== to.getUTCFullYear()) return `${yearDate.format(from)} – ${yearDate.format(to)}`;
+  if (from.getUTCMonth() === to.getUTCMonth()) return `${from.getUTCDate()}.–${fmt.format(to)}`;
+  return `${monthDate.format(from)} – ${fmt.format(to)}`;
+}

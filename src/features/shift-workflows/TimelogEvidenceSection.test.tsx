@@ -71,9 +71,9 @@ describe('TimelogEvidenceSection', () => {
   it('keeps CH review notes separate and emits corrections without a persistence operation', () => {
     const changed = vi.fn();
     render(<Controlled role="crewhead" initial={{ ...report(), status: 'pending_ch' }} onChange={changed} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Jídlo a poznámky ke dni' }));
     fireEvent.change(screen.getByLabelText('Poznámka pro Crew'), { target: { value: 'Please check' } });
     expect(changed).toHaveBeenLastCalledWith({ ...report(), status: 'pending_ch', reviewNote: 'Please check' });
-    fireEvent.click(screen.getByRole('button', { name: 'Jídlo a poznámky ke dni' }));
     expect(screen.getByLabelText('Poznámka Crew')).toHaveTextContent('Crew 1');
   });
 

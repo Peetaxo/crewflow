@@ -90,6 +90,25 @@ describe('shared evidence modal composition', () => {
     expect(screen.queryByRole('button', { name: /úpravy/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Schválit celé kolo' })).toBeDisabled(); // Missing frozen targeted approval is not approval authority.
   });
+  it('keeps a targeted COO decision but hides editing when one shift has a different configured approver', () => {
+    const value = data();
+    value.context.timelogs.forEach(report => {
+      report.status = 'pending_coo';
+      report.approvals = [{ id: id(report.id + 300), approvalRoundId: id(40), timelogId: report.supabaseId!, status: 'pending',
+        approverProfileId: id(3), approverUserId: id(4), requestedByProfileId: id(5), requestedByUserId: id(6),
+        requestedAt: time, updatedAt: time, supersededAt: null, resolvedAt: null, note: '' }];
+    });
+    value.events.forEach((event, index) => {
+      event.allowApproverTimelogEdits = true;
+      event.contactProfileId = index === 0 ? id(3) : id(9);
+    });
+    value.context.activeRound = { id: id(40), workflowId: id(10), contractorProfileId: id(3), status: 'pending_coo',
+      eventIds: value.context.eventIds, timelogIds: value.context.timelogs.map(report => report.supabaseId!), note: '', updatedAt: time };
+    setup(value, 'coo');
+    expect(screen.getByRole('button', { name: 'Schválit celé kolo' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Upravit výkaz' })).not.toBeInTheDocument();
+  });
+
   it('opens the same person review for a single round and cancels a return without changing the report', () => {
     const value = data();
     const report = value.context.timelogs[0];
@@ -115,6 +134,67 @@ describe('shared evidence modal composition', () => {
     fireEvent.click(review.getByRole('button', { name: 'Zavřít kontrolu výkazu' }));
     expect(h.close).toHaveBeenCalledOnce();
   });
+  it('edits just the frozen report and restores its hours when a manager discards a correction', () => {
+    const value = data();
+    const report = value.context.timelogs[0];
+    report.status = 'pending_ch';
+    value.context.activeRound = { id: id(40), workflowId: id(10), contractorProfileId: id(3), status: 'pending_ch',
+      eventIds: [id(31)], timelogIds: [report.supabaseId!], note: '', updatedAt: time };
+    const h = setup(value, 'crewhead');
+    fireEvent.click(screen.getByRole('button', { name: 'Upravit výkaz' }));
+    expect(screen.getByRole('heading', { name: 'Upravit výkaz' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Jan Crew' })).toBeVisible();
+    expect(screen.queryByLabelText('Upravovaná směna')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Instalace' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Mimo aktuální schvalování/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Důvod úpravy pro crew')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Zpět na detail výkazu' }));
+    expect(screen.getByRole('heading', { name: 'Kontrola výkazu' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Upravit výkaz' }));
+    act(() => h.session.edit({ ...h.session.getSnapshot().context.timelogs[0], km: 70 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Zkontrolovat úpravy' }));
+    expect(screen.queryByLabelText('Dotčená směna')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Důvod úpravy pro crew'), { target: { value: 'Druhá cesta' } });
+    expect(screen.getByRole('button', { name: 'Odeslat úpravy crew k potvrzení' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Zpět na úpravy' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Zpět na detail výkazu' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pokračovat v úpravách' }));
+    expect(h.session.getSnapshot().context.timelogs[0].km).toBe(70);
+    fireEvent.click(screen.getByRole('button', { name: 'Zpět na detail výkazu' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Zahodit neuložené změny' }));
+    expect(screen.getByRole('heading', { name: 'Kontrola výkazu' })).toBeVisible();
+    expect(h.session.getSnapshot().dirty).toBe(false);
+    expect(h.session.getSnapshot().context.timelogs[0].km).toBe(0);
+    expect(h.close).not.toHaveBeenCalled();
+    expect(h.write).not.toHaveBeenCalled();
+  });
+
+  it('reviews edits across two shifts together and keeps a reason and affected shift for the entire correction', async () => {
+    const value = data();
+    value.context.timelogs.forEach(report => { report.status = 'pending_ch'; });
+    value.context.activeRound = { id: id(40), workflowId: id(10), contractorProfileId: id(3), status: 'pending_ch',
+      eventIds: value.context.eventIds, timelogIds: value.context.timelogs.map(report => report.supabaseId!), note: '', updatedAt: time };
+    const h = setup(value, 'crewhead');
+    fireEvent.click(screen.getByRole('button', { name: 'Upravit výkaz' }));
+    expect(screen.getByRole('region', { name: 'Přípravy' })).toBeVisible();
+    act(() => h.session.edit({ ...h.session.getSnapshot().context.timelogs[0], km: 12 }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Upravovaná směna' }), { target: { value: id(32) } });
+    expect(screen.getByRole('region', { name: 'Instalace' })).toBeVisible();
+    act(() => h.session.edit({ ...h.session.getSnapshot().context.timelogs[1], km: 20 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Zkontrolovat úpravy' }));
+    expect(screen.getByText('Společná evidence')).toBeVisible();
+    expect(screen.getAllByRole('region', { name: 'Změny ve výkazu' })).toHaveLength(2);
+    fireEvent.change(screen.getByLabelText('Důvod úpravy pro crew'), { target: { value: 'Přepočítaná cesta.' } });
+    const send = screen.getByRole('button', { name: 'Odeslat úpravy crew k potvrzení' });
+    expect(send).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Dotčená směna'), { target: { value: id(32) } });
+    fireEvent.click(send);
+    await waitFor(() => expect(h.write).toHaveBeenCalledOnce());
+    expect(h.write.mock.calls[0][0]).toMatchObject({ kind: 'transition', action: 'correct',
+      note: 'Přepočítaná cesta.', affectedEventId: id(32),
+      corrections: [{ id: id(21), km: 12 }, { id: id(22), km: 20 }] });
+  });
+
   it('requires both reason and affected section for a CH return', async () => {
     const value = data(); value.context.timelogs.forEach((t) => { t.status = 'pending_ch'; });
     value.context.activeRound = { id: id(40), workflowId: id(10), contractorProfileId: id(3), status: 'pending_ch',

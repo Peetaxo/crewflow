@@ -26,6 +26,7 @@ export function createShiftEvidenceSession(options: {
   const context = structuredClone(options.context);
   const revisions = new Map<string, number>();
   const savedRevisions = new Map<string, number>();
+  const correctionOriginals = new Map<string, Timelog>();
   for (const report of context.timelogs) {
     report.days = report.days.map((d) => ({ ...d, id: canonicalUuid.safeParse(d.id).success ? d.id : createStableDraftUuid() }));
     revisions.set(report.supabaseId!, 0); savedRevisions.set(report.supabaseId!, 0);
@@ -70,6 +71,7 @@ export function createShiftEvidenceSession(options: {
       if (!raw) return report;
       const changedSince = revisions.get(raw.id) !== attempt.revisions.get(raw.id);
       savedRevisions.set(raw.id, attempt.revisions.get(raw.id)!);
+      correctionOriginals.delete(raw.id);
       return { ...report, status: raw.status, updatedAt: raw.updated_at, submittedAt: raw.submitted_at ?? undefined,
         crewDisputedAt: raw.crew_disputed_at ?? undefined, approvedAt: raw.approved_at ?? undefined, reviewNote: raw.review_note ?? '',
         crewConfirmationSnapshot: mapTimelogConfirmationSnapshot(raw.crew_confirmation_snapshot, raw),
@@ -135,10 +137,26 @@ export function createShiftEvidenceSession(options: {
     subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     dispose: () => { active = false; listeners.clear(); },
     isEditable: (report: Timelog) => active && !state.needsReload && !pending && (!state.busy || state.busyKind === 'save') && canEdit(report),
+    originalReport: (report: Timelog) => correctionOriginals.get(report.supabaseId!) ?? report,
+    discardCorrections: () => {
+      assertAvailable();
+      if (state.busy) throw new ShiftWorkflowError('blocked', 'Počkejte na dokončení ukládání.');
+      const timelogs = state.context.timelogs.map(report => {
+        const original = correctionOriginals.get(report.supabaseId!);
+        if (!original) return report;
+        revisions.set(report.supabaseId!, savedRevisions.get(report.supabaseId!)!);
+        return original;
+      });
+      correctionOriginals.clear();
+      publish({ context: { ...state.context, timelogs }, error: null });
+    },
     edit: (next: Timelog) => {
       assertAvailable();
       const original = state.context.timelogs.find((t) => t.supabaseId === next.supabaseId);
       if (!original || !canEdit(original) || (state.busy && state.busyKind !== 'save')) throw new ShiftWorkflowError('denied', 'Tuto část evidence nyní nelze upravit.');
+      if (options.role !== 'crew' && !correctionOriginals.has(original.supabaseId!)) {
+        correctionOriginals.set(original.supabaseId!, original);
+      }
       revisions.set(original.supabaseId!, revisions.get(original.supabaseId!)! + 1);
       publish({ context: { ...state.context, timelogs: state.context.timelogs.map((t) => t !== original ? t : {
         ...original, days: structuredClone(next.days), km: next.km, note: options.role === 'crew' ? next.note : original.note,

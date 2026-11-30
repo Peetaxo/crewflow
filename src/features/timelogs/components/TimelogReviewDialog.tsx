@@ -60,7 +60,7 @@ export function ReviewActions({ approve, edit, sendBack }: { approve?: ReviewAct
   return <footer className="report-actions"><div>
     {approve && <button type="button" className="report-approve" disabled={approve.disabled} onClick={approve.run}><Check size={15} />{approve.label}</button>}
     {(edit || sendBack) && <div className="report-secondary">
-      {edit && <button type="button" disabled={edit.disabled} onClick={edit.run}><Pencil size={15} />{edit.label}</button>}
+      {edit && <button type="button" data-report-edit disabled={edit.disabled} onClick={edit.run}><Pencil size={15} />{edit.label}</button>}
       {sendBack && <button type="button" disabled={sendBack.disabled} onClick={sendBack.run}><Undo2 size={15} />{sendBack.label}</button>}
     </div>}
   </div></footer>;

@@ -17,6 +17,7 @@ vi.mock('../features/shift-workflows/useSharedApprovals', () => ({ useSharedAppr
   },
 }) }));
 import DashboardView from './DashboardView';
+vi.mock('../features/notifications/NotificationCenter', () => ({ NotificationBell: () => <button>Upozornění</button> }));
 import { getApprovalInbox } from '../features/shift-workflows/approval-inbox';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -184,6 +185,12 @@ describe('DashboardView', () => {
     authMockState.currentProfileId = 'profile-current';
     mockTimelogsState.timelogs = [...defaultMockTimelogs];
     sharedMockState.group = null;
+  });
+
+  it.each([true, false])('places the notification bell directly in the overview with mobile=%s', mobile => {
+    mobileMockState.isMobile = mobile;
+    render(<DashboardView />);
+    expect(screen.getAllByRole('button', { name: 'Upozornění' })).toHaveLength(1);
   });
 
   it('opens the nearest actual day of an ongoing event and shows staffing for each event this week', () => {
@@ -396,11 +403,11 @@ describe('DashboardView', () => {
     })));
   });
 
-  it('opens the CH editor only through the explicit edit button', async () => {
+  it('opens the CH editor through the edit button and retains the report for back navigation', async () => {
     const { review } = await openSecondReport('crewhead', true);
     fireEvent.click(review.getByRole('button', { name: 'Upravit výkaz' }));
     expect(mockAppContext.setEditingTimelog).toHaveBeenCalledExactlyOnceWith(mockTimelogsState.timelogs[1]);
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Kontrola výkazu' })).toBeInTheDocument();
     expect(updateTimelogStatuses).not.toHaveBeenCalled();
   });
 

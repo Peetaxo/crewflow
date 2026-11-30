@@ -496,7 +496,7 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
     }
   };
 
-  const renderReview = (report: Timelog, event: Event, close: () => void) => {
+  const renderReview = (report: Timelog, event: Event) => {
     const rounds = sharedApprovals.groupsFor([report]).rounds;
     if (rounds.length) return <div className="report-scroll"><div className="report-body">
       {sharedApprovals.cards([report], rounds)}
@@ -508,7 +508,7 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
       canReadCrewNote={Boolean(currentProfileId && (getActiveTimelogApproval(report)?.approverProfileId === currentProfileId
         || getActiveTimelogApproval(report)?.approverProfileId === approvalProfileId))}
       rate={person?.hasKnownRate === false ? undefined : person?.rate}
-      onEdit={(!mobileApprovals || mobileListReady) && canEditTimelog(report, role, currentProfileId, event) ? () => { close(); setEditingTimelog(report); } : undefined}
+      onEdit={(!mobileApprovals || mobileListReady) && canEditTimelog(report, role, currentProfileId, event) ? () => setEditingTimelog(report) : undefined}
       onReturn={actionable ? () => handleTimelogAction(report.id, 'rej') : undefined}
       onApprove={actionable && !report.crewDisputedAt ? () => handleTimelogAction(report.id, role === 'crewhead' ? 'ch' : 'coo') : undefined}>
       {renderApprovalAssignee(report, event)}
@@ -532,7 +532,7 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
         nameControl: scope === 'all' && !isCrew && !withinEvent ? <PersonReviewTrigger
           key={JSON.stringify([scopeKey, timelog.supabaseId ?? timelog.id, event.supabaseId ?? event.id, timelog.contractorProfileId, timelog.status])}
           person={name} role={role} event={event} busy={isTimelogActionPending} openRound={() => openRound(timelog)}
-          renderReview={close => renderReview(timelog, event, close)} /> : undefined }}
+          renderReview={() => renderReview(timelog, event)} /> : undefined }}
       status={<StatusBadge status={timelog.status} label={getTimelogStatusLabel(timelog.status, isCrewMineScope)} />}
       hours={hours} amount={contractor && contractor.hasKnownRate !== false ? hours * contractor.rate + timelog.km * KM_RATE + meals : null}
       entries={[{ id: String(timelog.id), name: withinEvent ? undefined : event.name,
@@ -781,7 +781,7 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
                     {actionLabel(legacyIds.length)}</Button>} />}
                 exportAction={renderExport(group.event, mobileApprovals)}
                 onOpenReview={openRound} reviewBusy={isTimelogActionPending}
-                renderReview={(report, close) => renderReview(report, group.event, close)} />;
+                renderReview={report => renderReview(report, group.event)} />;
             }
             const totalHours = group.timelogs.reduce((sum, timelog) => sum + calculateTotalHours(timelog.days), 0);
             const totalAmount = group.timelogs.reduce((sum, timelog) => {
@@ -836,7 +836,7 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
           {groupedByEvent.map(group => <section key={group.eventId} aria-label={group.event.name}>
             <div className="flex items-baseline justify-between gap-2"><h2 className="font-semibold">{group.event.name}</h2>
               <span className="text-xs text-[var(--nodu-text-soft)]">{formatTimelogCount(group.timelogs.length)}</span></div>
-            <div className="divide-y divide-[var(--nodu-border)]">{group.timelogs.map(report => {
+            <div className="approval-people-cards">{group.timelogs.map(report => {
               const person = findContractor(report.contractorProfileId);
               const name = person?.name ?? 'Člen crew';
               return <PersonReviewTrigger key={JSON.stringify([scopeKey, report.supabaseId ?? report.id, report.contractorProfileId, report.status])}
@@ -845,7 +845,7 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
                   <span><strong className="block text-sm">{name}</strong><span className="text-xs text-[var(--nodu-text-soft)]"><StatusBadge status={report.status} /> · {timelogPeriod(report)}</span>
                     {report.crewDisputedAt && <small className="block font-semibold text-[var(--nodu-warning-text)]">Nesouhlas crew</small>}</span></span>
                   <span className="flex items-center gap-2 text-sm">{displayTimelogHours(calculateTotalHours(report.days))}<ChevronRight size={15} /></span></>}
-                renderReview={close => renderReview(report, group.event, close)} />;
+                renderReview={() => renderReview(report, group.event)} />;
             })}</div>
           </section>)}
           {empty && <p className="p-6 text-center text-sm">{emptyMessage}</p>}

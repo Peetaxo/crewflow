@@ -75,7 +75,7 @@ export default function DashboardApprovalRow({ timelog, event, contractor, isMob
       {reviewed && <TimelogReviewContent person={contractor.name} event={event} role={role} busy={actions.isPending} dismiss={() => changeOpen(false)}>
         <TimelogReviewDetails person={contractor.name} report={reviewed} event={event} role={role} busy={actions.isPending}
           rate={contractor.hasKnownRate === false ? undefined : contractor.rate}
-          onEdit={canEditTimelog(reviewed, role, currentProfileId, event) ? () => { setReviewed(null); setEditingTimelog(reviewed); } : undefined}
+          onEdit={canEditTimelog(reviewed, role, currentProfileId, event) ? () => setEditingTimelog(reviewed) : undefined}
           onReturn={() => actions.execute([reviewed.id], 'rej')}
           onApprove={() => actions.execute([reviewed.id], role === 'crewhead' ? 'ch' : 'coo')} />
         {actions.dialog}

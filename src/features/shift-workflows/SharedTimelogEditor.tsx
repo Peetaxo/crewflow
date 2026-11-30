@@ -8,8 +8,11 @@ import { Textarea } from '../../components/ui/textarea';
 import type { Role, Timelog } from '../../types';
 import { KM_RATE } from '../../data';
 import { calculateMealAllowance, calculateTotalHours, formatCurrency } from '../../utils';
+import { canEditTimelog } from '../timelogs/services/timelog-permissions';
 import { getActiveTimelogApproval } from '../timelogs/services/timelog-approval-state';
 import { ReviewActions, ReviewNav } from '../timelogs/components/TimelogReviewDialog';
+import { ManagerCorrectionShell } from '../timelogs/components/ManagerCorrectionShell';
+import type { ManagerReportPage } from '../timelogs/components/ManagerReportFields';
 import { SharedReportOverview } from './SharedReportOverview';
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../../components/ui/dialog';
 import { ApprovalStepDialogContent } from '../timelogs/components/ApprovalStepDialogContent';
@@ -55,6 +58,8 @@ export default function SharedTimelogEditor({ data, role, session, editorSession
   const [editingRoundId, setEditingRoundId] = useState<string | null>(null);
   const [reviewStep, setReviewStep] = useState<'return' | 'billing' | null>(null);
   const stepTrigger = useRef<HTMLButtonElement>(null);
+  const [selectedCorrectionEvent, setSelectedCorrectionEvent] = useState('');
+  const [managerPage, setManagerPage] = useState<ManagerReportPage>('editor');
   const [reviewingChanges, setReviewingChanges] = useState(false);
   const [disputing, setDisputing] = useState(false);
   const [reason, setReason] = useState('');
@@ -87,11 +92,23 @@ export default function SharedTimelogEditor({ data, role, session, editorSession
     return approval?.status === 'pending' && approval.approverProfileId === actorProfileId && approval.approverUserId === actorUserId;
   });
   const canChDecide = role === 'crewhead' && round?.status === 'pending_ch';
-  const canCorrect = Boolean(round && (canChDecide || canCooDecide && frozen.every(report =>
-    data.events.find(event => event.supabaseId === report.eventSupabaseId)?.allowApproverTimelogEdits)));
-  const editingRound = canCorrect && editingRoundId === round?.id;
-  const title = editingRound ? 'Úprava výkazu' : data.events.length > 1 ? 'Společná evidence' : 'Evidence hodin';
+  const canCorrect = Boolean(round && (canChDecide || canCooDecide) && frozen.length === round.timelogIds.length
+    && frozen.every(report => canEditTimelog(report, role, actorProfileId, data.events.find(event => event.supabaseId === report.eventSupabaseId))));
+  const correctionEvents = data.events.filter(event => frozen.some(report => report.eventSupabaseId === event.supabaseId));
+  const correctionEvent = correctionEvents.find(event => event.supabaseId === selectedCorrectionEvent) ?? correctionEvents[0];
+  const correctionReport = frozen.find(report => report.eventSupabaseId === correctionEvent?.supabaseId);
+  const editingRound = canCorrect && editingRoundId === round?.id && !!correctionReport && !!correctionEvent;
+  const title = data.events.length > 1 ? 'Společná evidence' : 'Evidence hodin';
+  const changedReports = frozen.filter(report => session.originalReport(report) !== report);
+  const singleChange = reviewingChanges && changedReports.length === 1 ? changedReports[0] : undefined;
+  const reviewEvent = singleChange && correctionEvents.find(event => event.supabaseId === singleChange.eventSupabaseId);
   const managerReview = role !== 'crew' && !editingRound;
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
+  const wasEditing = useRef(false);
+  useLayoutEffect(() => {
+    if (wasEditing.current && !editingRound) reviewHeading.current?.focus({ preventScroll: true });
+    wasEditing.current = editingRound;
+  }, [editingRound]);
   const decisionStage = canChDecide || role === 'coo' && round?.status === 'pending_coo';
   const openStep = managerReview && decisionStage ? reviewStep : null;
   const locked = actionBusy || state.busy || state.canRetry || state.needsReload;
@@ -102,6 +119,15 @@ export default function SharedTimelogEditor({ data, role, session, editorSession
     finally { if (alive.current) setActionBusy(false); }
   };
   const requestClose = () => {
+    if (editingRound) {
+      if (state.busy || actionBusy) return;
+      if (state.canRetry || state.needsReload) setConfirmClose(true);
+      else if (reviewingChanges) setReviewingChanges(false);
+      else if (managerPage !== 'editor') setManagerPage('editor');
+      else if (state.dirty || reason.trim()) setConfirmClose(true);
+      else setEditingRoundId(null);
+      return;
+    }
     if (state.busy || actionBusy || state.dirty || state.canRetry || invoice.draft) setConfirmClose(true);
     else onClose();
   };
@@ -111,8 +137,8 @@ export default function SharedTimelogEditor({ data, role, session, editorSession
     onReload();
   };
   const singleReport = round?.workflowId === null && round.timelogIds.length === 1;
-  const individualManagement = Boolean(singleReport && role !== 'crew');
-  const affectedEventId = singleReport ? round.eventIds[0] : affectedEvent;
+  const onlyAffectedEvent = round?.eventIds.length === 1;
+  const affectedEventId = onlyAffectedEvent ? round.eventIds[0] : affectedEvent;
   const annotationsReady = reason.trim().length > 0 && Boolean(affectedEventId);
   const finishReview = async (decision: () => Promise<unknown>) => {
     await decision();
@@ -130,9 +156,10 @@ export default function SharedTimelogEditor({ data, role, session, editorSession
       }
     }
   };
+  const reasonLabel = editingRound ? 'Důvod úpravy pro crew' : disputing ? 'Důvod nesouhlasu' : 'Důvod vrácení nebo úpravy';
   const reasonFields = <div className="space-y-3 rounded-2xl border border-[var(--nodu-border)] p-4">
-    <label className="block text-sm">{disputing ? 'Důvod nesouhlasu' : 'Důvod vrácení nebo úpravy'}<Textarea aria-label={disputing ? 'Důvod nesouhlasu' : 'Důvod vrácení nebo úpravy'} value={reason} onChange={(e) => setReason(e.target.value)} disabled={locked} /></label>
-    {!singleReport && <label className="block text-sm">Dotčená směna<select className="mt-1 block w-full rounded-xl border border-[var(--nodu-border)] bg-transparent p-2" aria-label="Dotčená směna" value={affectedEvent} disabled={locked} onChange={(e) => setAffectedEvent(e.target.value)}>
+    <label className="block text-sm">{reasonLabel}<Textarea aria-label={reasonLabel} value={reason} onChange={(e) => setReason(e.target.value)} disabled={locked} /></label>
+    {!onlyAffectedEvent && (!editingRound || reviewingChanges) && <label className="block text-sm">Dotčená směna<select className="mt-1 block w-full rounded-xl border border-[var(--nodu-border)] bg-transparent p-2" aria-label="Dotčená směna" value={affectedEvent} disabled={locked} onChange={(e) => setAffectedEvent(e.target.value)}>
       <option value="">Vyberte směnu</option>{data.events.filter((e) => round?.eventIds.includes(e.supabaseId!)).map((e) => <option key={e.supabaseId} value={e.supabaseId}>{e.name}</option>)}
     </select></label>}
   </div>;
@@ -141,10 +168,12 @@ export default function SharedTimelogEditor({ data, role, session, editorSession
     {state.refreshError && <p role="alert" className="text-sm">{state.refreshError.message}</p>}
     {state.canRetry && <Button disabled={state.busy || actionBusy} onClick={() => { void run(async () => {
       const result = await session.retry();
-      if (alive.current && result.round?.status === 'pending_ch') invoice.reset();
+      if (!alive.current) return;
+      if (result.round?.status === 'pending_ch') invoice.reset();
+      if (role !== 'crew' && singleReport && !session.getSnapshot().refreshError) onClose();
     }); }}>Opakovat stejný požadavek</Button>}
     {(state.needsReload || state.refreshError) && <Button variant="outline" disabled={state.busy || actionBusy} onClick={requestReload}>Znovu načíst evidenci</Button>}
-    {confirmClose && <div role="alert" className="space-y-3 rounded-2xl border border-[var(--nodu-border)] p-4">
+    {confirmClose && !editingRound && <div role="alert" className="space-y-3 rounded-2xl border border-[var(--nodu-border)] p-4">
       <p>{state.canRetry || state.busy || actionBusy ? 'Uložení ještě není potvrzené. Po opětovném otevření zkontrolujte stav.' : 'V evidenci jsou neuložené změny.'}</p>
       {invoice.draft && <p>Změna přílohy se ukládá při odeslání výkazu.</p>}
       <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setConfirmClose(false)}>Pokračovat v úpravách</Button>
@@ -165,10 +194,10 @@ export default function SharedTimelogEditor({ data, role, session, editorSession
   return <Dialog.Root open onOpenChange={(open) => { if (!open) requestClose(); }}>
     <Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm" />
-      <Dialog.Content data-approval-report ref={swipeRef} className={managerReview ? 'report-screen' : 'fixed inset-0 z-50 flex h-[100dvh] flex-col bg-[rgb(var(--nodu-paper-rgb))] text-[var(--nodu-text)]'}
-        {...(managerReview && { 'aria-describedby': undefined, 'aria-description': data.contractor.name })}>
+      <Dialog.Content data-approval-report ref={swipeRef} className={role !== 'crew' ? 'report-screen' : 'fixed inset-0 z-50 flex h-[100dvh] flex-col bg-[rgb(var(--nodu-paper-rgb))] text-[var(--nodu-text)]'}
+        {...(role !== 'crew' && { 'aria-describedby': undefined, 'aria-description': data.contractor.name })}>
         {managerReview ? <>
-          <ReviewNav role={role} busy={state.busy || actionBusy} onBack={requestClose} />
+          <ReviewNav titleRef={reviewHeading} role={role} busy={state.busy || actionBusy} onBack={requestClose} />
           <div className="report-scroll"><div className="report-body">
             <SharedReportOverview data={data} reports={state.context.timelogs} round={round} role={role} canCooDecide={canCooDecide} canChDecide={canChDecide} />
             {round && round.timelogIds.length > 1 && <EvidenceTotal label="Celkem v aktuálním kole" reports={frozen} data={data} />}
@@ -183,7 +212,15 @@ export default function SharedTimelogEditor({ data, role, session, editorSession
                 }
                 else void run(() => finishReview(() => session.transition(canChDecide ? 'handoff' : 'approve')));
               } }}
-            edit={canCorrect && { label: 'Upravit výkaz', disabled: blocked, run: () => { setEditingRoundId(round.id); setReviewingChanges(false); } }}
+            edit={canCorrect && { label: 'Upravit výkaz', disabled: blocked || correctionEvents.length !== round.timelogIds.length, run: () => {
+              setSelectedCorrectionEvent(state.context.anchorEventId);
+              setManagerPage('editor');
+              setReviewingChanges(false);
+              setReason('');
+              setAffectedEvent('');
+              setActionError(null);
+              setEditingRoundId(round.id);
+            } }}
             sendBack={{ label: returnLabel, disabled: blocked || (!canChDecide && !canCooDecide), run: event => {
               stepTrigger.current = event.currentTarget;
               setReason('');
@@ -215,6 +252,71 @@ export default function SharedTimelogEditor({ data, role, session, editorSession
               {feedback}
             </ApprovalStepDialogContent>
           </Dialog.Root>
+        </> : editingRound ? <>
+          <ManagerCorrectionShell role={role} event={reviewEvent || correctionEvent} contractor={data.contractor} timelog={singleChange ?? correctionReport}
+            reviewScope={reviewingChanges && changedReports.length > 1 ? { label: 'Společná evidence', reports: changedReports } : undefined}
+            reviewing={reviewingChanges} page={managerPage} busy={actionBusy || state.busy}
+            primaryDisabled={locked || confirmClose || !state.dirty || (reviewingChanges && !annotationsReady)}
+            primaryLabel={reviewingChanges ? 'Odeslat úpravy crew k potvrzení' : 'Zkontrolovat úpravy'}
+            onBack={requestClose} onPrimary={() => {
+              if (reviewingChanges) {
+                void run(() => finishReview(() => session.transition('correct', { note: reason, affectedEventId })));
+              } else {
+                for (const report of frozen) {
+                  try { serializeShiftReports([report]); }
+                  catch (error) {
+                    setSelectedCorrectionEvent(report.eventSupabaseId!);
+                    setManagerPage('editor');
+                    setActionError(error instanceof Error ? error.message : 'Zkontrolujte údaje směny.');
+                    return;
+                  }
+                }
+                setManagerPage('editor');
+                setReviewingChanges(true);
+              }
+            }}>
+            {!reviewingChanges && managerPage === 'editor' && correctionEvents.length > 1 && <label className="block text-sm font-medium">
+              Upravovaná směna
+              <select className="mt-1 block w-full rounded-xl border border-[var(--nodu-border)] bg-transparent p-2" value={correctionEvent.supabaseId}
+                disabled={locked || confirmClose} onChange={e => setSelectedCorrectionEvent(e.target.value)}>
+                {correctionEvents.map(event => <option key={event.supabaseId} value={event.supabaseId}>{event.name}</option>)}
+              </select>
+            </label>}
+            <section aria-label={correctionEvent.name} hidden={reviewingChanges}>
+              <TimelogCorrectionNotice report={correctionReport} />
+              <TimelogEvidenceSection timelog={correctionReport} originalReport={session.originalReport(correctionReport)}
+                event={correctionEvent} contractor={data.contractor} role={role} actorProfileId={actorProfileId}
+                editorSessionKey={editorSessionKey} busy={locked || confirmClose || !session.isEditable(correctionReport)} showReviewNoteEditor={false}
+                managerPage={managerPage} onManagerPageChange={setManagerPage} onChange={value => {
+                  session.edit(value);
+                  setActionError(null);
+                }} />
+            </section>
+            {reviewingChanges && <>
+              {changedReports.map(report => <section key={report.supabaseId}>
+                {frozen.length > 1 && <h3 className="font-semibold">{correctionEvents.find(event => event.supabaseId === report.eventSupabaseId)?.name}</h3>}
+                <CorrectionPreview before={session.originalReport(report)} after={report} />
+              </section>)}
+            </>}
+            {(reviewingChanges || managerPage === 'costs') && reasonFields}
+            {feedback}
+          </ManagerCorrectionShell>
+          <Dialog.Root open={confirmClose} onOpenChange={setConfirmClose}>
+            <ApprovalStepDialogContent onBack={() => setConfirmClose(false)} overlayClassName="z-[100]" className="z-[101]">
+              <DialogHeader><DialogTitle>{state.canRetry || state.needsReload ? 'Zavřít evidenci?' : 'Zahodit úpravy?'}</DialogTitle>
+                <DialogDescription>{state.canRetry ? 'Výsledek uložení ještě není potvrzený.' : state.needsReload
+                  ? 'Pro další úpravy je potřeba znovu načíst evidenci.' : 'Vrátíte se na detail výkazu s původními údaji.'}</DialogDescription></DialogHeader>
+              <DialogFooter><Button variant="outline" onClick={() => setConfirmClose(false)}>Pokračovat v úpravách</Button>
+                {state.canRetry || state.needsReload ? <Button onClick={onClose}>Zavřít a ověřit později</Button>
+                  : <Button onClick={() => {
+                    session.discardCorrections();
+                    setConfirmClose(false);
+                    setEditingRoundId(null);
+                    setActionError(null);
+                  }}>Zahodit neuložené změny</Button>}
+              </DialogFooter>
+            </ApprovalStepDialogContent>
+          </Dialog.Root>
         </> : <>
         <header className="flex shrink-0 items-start justify-between gap-3 border-b border-[var(--nodu-border)] px-4 pb-4 pt-[max(1rem,env(safe-area-inset-top))] sm:px-6">
           <div><Dialog.Title className="text-xl font-semibold">{title}</Dialog.Title>
@@ -223,18 +325,17 @@ export default function SharedTimelogEditor({ data, role, session, editorSession
           <Button variant="ghost" size="icon" data-approval-back aria-label="Zavřít evidenci" onClick={requestClose}><X size={20} /></Button>
         </header>
         <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 sm:p-6">
-          {!individualManagement && <p className="text-sm text-[var(--nodu-text-soft)]">Hodiny zůstávají rozepsané podle směn. Finální schválení připraví podklad k fakturaci; případné vystavení závisí na souhlasu dodavatele.</p>}
-          {round && !individualManagement && <div className="rounded-2xl border border-[var(--nodu-border)] p-3 text-sm" role="status">
+          <p className="text-sm text-[var(--nodu-text-soft)]">Hodiny zůstávají rozepsané podle směn. Finální schválení připraví podklad k fakturaci; případné vystavení závisí na souhlasu dodavatele.</p>
+          {round && <div className="rounded-2xl border border-[var(--nodu-border)] p-3 text-sm" role="status">
             <p className="font-semibold">{statuses[round.status]}</p><p>Aktuální kolo zahrnuje {round.timelogIds.length} {round.timelogIds.length === 1 ? 'výkaz' : 'výkazy'}.</p>
             {round.note && <p className="mt-2 whitespace-pre-wrap">{round.note}</p>}
           </div>}
-          {round && !individualManagement && <EvidenceTotal label="Celkem v aktuálním kole" reports={frozen} data={data} />}
+          {round && <EvidenceTotal label="Celkem v aktuálním kole" reports={frozen} data={data} />}
           {later && <EvidenceTotal label={round ? 'Rozpracováno mimo aktuální kolo' : 'Celkem k odeslání'} reports={drafts} data={data} />}
           {role === 'crew' && round?.status === 'pending_crew_confirmation' && later && <div className="flex flex-wrap gap-2">
             <Button variant={state.cohort === 'confirmation' ? 'default' : 'outline'} disabled={locked || state.dirty} onClick={() => session.setCohort('confirmation')}>Upravit potvrzované kolo</Button>
             <Button variant={state.cohort === 'drafts' ? 'default' : 'outline'} disabled={locked || state.dirty} onClick={() => session.setCohort('drafts')}>Upravit pozdější směny</Button>
           </div>}
-          {editingRound && <Button variant="outline" disabled={locked || confirmClose || state.dirty} onClick={() => setEditingRoundId(null)}>Zpět na kontrolu</Button>}
           {data.events.map((event) => {
             const report = state.context.timelogs.find((t) => t.eventSupabaseId === event.supabaseId);
             const outside = round && report && !round.timelogIds.includes(report.supabaseId!) && ['draft', 'rejected'].includes(report.status);
@@ -244,10 +345,8 @@ export default function SharedTimelogEditor({ data, role, session, editorSession
               {invalidSection?.id === event.supabaseId && <p role="alert" className="mb-3 text-sm text-red-700">{invalidSection.message}</p>}
               {outside && <p className="mb-3 text-sm font-medium text-[var(--nodu-accent)]">Mimo aktuální schvalování</p>}
               {report && <TimelogCorrectionNotice report={report} />}
-              {report && editingRound && reviewingChanges ? <CorrectionPreview after={report}
-                before={data.context.timelogs.find(r => r.supabaseId === report.supabaseId) ?? report} reason={reason} />
-                : report ? <TimelogEvidenceSection timelog={report} event={event} contractor={data.contractor} role={role} actorProfileId={actorProfileId}
-                editorSessionKey={editorSessionKey} readOnly={actionBusy || confirmClose || (role !== 'crew' && !editingRound) || !session.isEditable(report)} showReviewNoteEditor={false}
+              {report ? <TimelogEvidenceSection timelog={report} event={event} contractor={data.contractor} role={role} actorProfileId={actorProfileId}
+                editorSessionKey={editorSessionKey} readOnly={actionBusy || confirmClose || !session.isEditable(report)} showReviewNoteEditor={false}
                 onChange={(value) => { session.edit(value); if (invalidSection?.id === value.eventSupabaseId) setInvalidSection(null); setActionError(null); }} />
                 : <p role="alert">Výkaz této směny se nepodařilo načíst. Před odesláním obnovte data.</p>}
             </section>;
@@ -255,7 +354,7 @@ export default function SharedTimelogEditor({ data, role, session, editorSession
           {invoiceOwner && invoiceTimelogKey && <ShiftInvoiceAttachment key={`${invoiceOwner}:${invoiceTimelogKey}:${round?.id ?? ''}:${round?.status ?? ''}`}
             invoice={invoice} editable={canEditInvoice} waiting={round?.status === 'pending_ch' || round?.status === 'pending_coo'}
             locked={locked || confirmClose} onChange={() => setActionError(null)} />}
-          {(editingRound || disputing && confirmsRound) && reasonFields}
+          {disputing && confirmsRound && reasonFields}
           {feedback}
         </div>
         <footer className="shrink-0 space-y-2 border-t border-[var(--nodu-border)] px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
@@ -283,11 +382,6 @@ export default function SharedTimelogEditor({ data, role, session, editorSession
               {disputing && <Button disabled={locked || confirmClose || state.dirty || !annotationsReady}
                 onClick={() => { void run(() => finishReview(() => session.transition('dispute', { note: reason, affectedEventId }))); }}>Odeslat nesouhlas</Button>}
             </>}
-            {editingRound && <Button disabled={locked || confirmClose || !annotationsReady || !state.dirty} onClick={() => {
-              if (!reviewingChanges) { setReviewingChanges(true); return; }
-              void run(() => finishReview(() => session.transition('correct', { note: reason, affectedEventId })));
-            }}>{reviewingChanges ? 'Odeslat úpravy crew k potvrzení' : 'Zkontrolovat úpravy'}</Button>}
-            {editingRound && reviewingChanges && <Button variant="outline" disabled={locked} onClick={() => setReviewingChanges(false)}>Zpět na úpravy</Button>}
           </div>
         </footer>
         </>}

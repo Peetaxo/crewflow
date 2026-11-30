@@ -852,6 +852,70 @@ describe('MobileTimelogEditModal', () => {
     expect(screen.queryByRole('button', { name: 'Odeslat ke kontrole' })).not.toBeInTheDocument();
   });
 
+  it('returns through day selection and review, retaining the selected day and guarding unsaved edits', async () => {
+    testState.role = 'crewhead';
+    testState.editingTimelog = { ...testState.editingTimelog!, status: 'pending_ch' };
+    syncEditingTimelogUpdates();
+    const view = render(<MobileTimelogEditModal />);
+    const open = screen.getByRole('dialog', { name: 'Upravit výkaz' });
+    expect(open).toHaveTextContent('JOB-1 · TEST');
+    expect(open).toHaveTextContent('Petr Heitzer');
+    expect(open).toHaveTextContent('13.–14. července 2026 · 2 dny');
+    expect(screen.getByText('CH', { exact: true })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Vybrat den' }));
+    expect(screen.getByRole('dialog', { name: 'Vybrat den' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Zkontrolovat úpravy' })).toBeNull();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByRole('dialog', { name: 'Upravit výkaz' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Další den' }));
+    fireEvent.change(screen.getByLabelText('Do'), { target: { value: '20:00' } });
+    view.rerender(<MobileTimelogEditModal />);
+    fireEvent.click(screen.getByRole('button', { name: 'Zkontrolovat úpravy' }));
+    expect(screen.getByRole('dialog', { name: 'Kontrola úprav' })).toHaveTextContent('09:00–18:00');
+    expect(screen.getByRole('region', { name: 'Změny ve výkazu' })).toHaveTextContent('09:00–20:00');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByLabelText('Do')).toHaveValue('20:00');
+    fireEvent.click(screen.getByRole('button', { name: 'Zpět na detail výkazu' }));
+    expect(screen.getByRole('alertdialog')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Pokračovat v úpravách' }));
+    expect(screen.getByLabelText('Do')).toHaveValue('20:00');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.click(screen.getByRole('button', { name: 'Zahodit změny' }));
+    expect(testMocks.setEditingTimelog).toHaveBeenLastCalledWith(null);
+    expect(testMocks.saveTimelog).not.toHaveBeenCalled();
+  });
+
+  it('identifies a newly added incomplete interval before review and preserves it for completion', () => {
+    testState.role = 'crewhead';
+    testState.editingTimelog = { ...testState.editingTimelog!, status: 'pending_ch' };
+    render(<MobileTimelogEditModal />);
+    fireEvent.click(screen.getByRole('button', { name: 'Přidat časový úsek' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Zkontrolovat úpravy' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Doplňte platný čas od a do');
+    expect(screen.getByRole('alert')).toHaveTextContent('2026-07-13');
+    expect(screen.queryByRole('dialog', { name: 'Kontrola úprav' })).toBeNull();
+    expect(testMocks.saveTimelog).not.toHaveBeenCalled();
+    const added = screen.getByRole('group', { name: 'Úsek 2' });
+    fireEvent.change(within(added).getByLabelText('Od'), { target: { value: '20:00' } });
+    fireEvent.change(within(added).getByLabelText('Do'), { target: { value: '22:00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Zkontrolovat úpravy' }));
+    expect(screen.getByRole('dialog', { name: 'Kontrola úprav' })).toHaveTextContent('20:00–22:00');
+    expect(testMocks.saveTimelog).not.toHaveBeenCalled();
+  });
+
+  it('opens an authorized COO correction and returns to the source report without saving', () => {
+    testState.role = 'coo';
+    testData.extraEvents = [{ ...testData.event, id: 22, allowApproverTimelogEdits: true, contactProfileId: 'test-actor' }];
+    testState.editingTimelog = { ...testState.editingTimelog!, eid: 22, status: 'pending_coo',
+      approvals: [{ approverProfileId: 'test-actor', status: 'pending', supersededAt: null } as NonNullable<Timelog['approvals']>[number]] };
+    render(<MobileTimelogEditModal />);
+    expect(screen.getByRole('dialog', { name: 'Upravit výkaz' })).toHaveTextContent('COO');
+    fireEvent.click(screen.getByRole('button', { name: 'Zpět na detail výkazu' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(testMocks.setEditingTimelog).toHaveBeenCalledWith(null);
+    expect(testMocks.saveTimelog).not.toHaveBeenCalled();
+  });
+
   it('labels a CrewHead pending review save as sending changes to Crew confirmation', async () => {
     testState.role = 'crewhead';
     testState.editingTimelog = {
@@ -864,8 +928,9 @@ describe('MobileTimelogEditModal', () => {
     expect(screen.getByRole('button', { name: 'Zkontrolovat úpravy' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Uložit změny' })).not.toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('Poznámka pro Crew'), { target: { value: 'Ověřený čas na místě.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Zkontrolovat úpravy' }));
+    expect(screen.getByRole('button', { name: 'Odeslat k potvrzení Crew' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Poznámka pro Crew'), { target: { value: 'Ověřený čas na místě.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Odeslat k potvrzení Crew' }));
 
     await waitFor(() => expect(testMocks.saveTimelog).toHaveBeenCalledWith(expect.objectContaining({
@@ -883,8 +948,9 @@ describe('MobileTimelogEditModal', () => {
     render(<MobileTimelogEditModal />);
 
     fireEvent.change(screen.getByLabelText('Od'), { target: { value: '10:15' } });
-    fireEvent.change(screen.getByLabelText('Poznámka pro Crew'), { target: { value: 'Ověřený čas na místě.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Zkontrolovat úpravy' }));
+    expect(screen.getByRole('button', { name: 'Odeslat k potvrzení Crew' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Poznámka pro Crew'), { target: { value: 'Ověřený čas na místě.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Odeslat k potvrzení Crew' }));
 
     await waitFor(() => expect(testMocks.saveTimelog).toHaveBeenCalledWith(expect.objectContaining({

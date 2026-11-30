@@ -9,7 +9,7 @@ import MobileCrewNav from './MobileCrewNav';
 import type { Role } from '../../types';
 import { useNavBadgeCounts } from './useNavBadgeCounts';
 import { NotificationsProvider } from '../../features/notifications/NotificationsProvider';
-import { NotificationCenter,NotificationBell } from '../../features/notifications/NotificationCenter';
+import { NotificationCenter } from '../../features/notifications/NotificationCenter';
 
 import DashboardView from '../../views/DashboardView';
 import MyShiftsView from '../../views/MyShiftsView';
@@ -94,7 +94,6 @@ const AppLayoutContent: React.FC = () => {
       {!isMobileAppShell && <Sidebar />}
 
       <main className={`nodu-page-frame ${isMobileAppShell ? 'nodu-page-frame--mobile-crew relative' : ''}`}>
-        {isMobileAppShell&&<div className="nodu-mobile-notification-control absolute right-4 z-[45]" style={{top:'max(0.5rem, env(safe-area-inset-top))'}}><NotificationBell/></div>}
         <div className="mx-auto max-w-6xl">
           <AppDataFreshness />
           <AnimatePresence mode="wait">{renderCurrentView()}</AnimatePresence>

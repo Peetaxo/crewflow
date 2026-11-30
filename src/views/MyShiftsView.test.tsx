@@ -4,13 +4,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Event, Timelog, TimelogDay } from '../types';
 import MyShiftsView from './MyShiftsView';
 
-const data = vi.hoisted(() => ({ events: [] as Event[], timelogs: [] as Timelog[] }));
+const data = vi.hoisted(() => ({ role: 'crew', events: [] as Event[], timelogs: [] as Timelog[] }));
+vi.mock('../features/notifications/NotificationCenter', () => ({ NotificationBell: () => <button>Upozornění</button> }));
 
 vi.mock('../app/providers/useAuth', () => ({
   useAuth: () => ({ currentProfileId: 'crew-1', profile: { firstName: 'Petr' } }),
 }));
 vi.mock('../context/useAppContext', () => ({
   useAppContext: () => ({
+    role: data.role,
     darkMode: false,
     searchQuery: '',
     setCurrentTab: vi.fn(),
@@ -66,6 +68,7 @@ const createTimelog = (eid: number, days: TimelogDay[]): Timelog => ({
 
 describe('MyShiftsView next shift', () => {
   beforeEach(() => {
+    data.role = 'crew';
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2999, 3, 20, 0, 30));
     data.events = [createEvent()];
@@ -75,6 +78,12 @@ describe('MyShiftsView next shift', () => {
   afterEach(() => {
     cleanup();
     vi.useRealTimers();
+  });
+
+  it.each(['crew', 'crewhead', 'coo'])('places notifications in My Shifts only when it is the overview for %s', role => {
+    data.role = role;
+    render(<MyShiftsView />);
+    expect(Boolean(screen.queryByRole('button', { name: 'Upozornění' }))).toBe(role === 'crew');
   });
 
   it('selects the event with the earliest remaining assigned date, ignoring event boundaries and past rows', () => {

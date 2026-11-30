@@ -35,7 +35,7 @@ function mount(overrides: Partial<ComponentProps<typeof EventApprovalPanel>> = {
 }
 function expand() { fireEvent.click(screen.getByRole('button', { name: 'Otevřít akci Podzimní festival' })); }
 function review(n: number, root: HTMLElement = document.body) {
-  return within(root).getByRole('button', { name: `Otevřít celý výkaz – Osoba ${n}` });
+  return within(root).getAllByRole('button', { name: `Otevřít celý výkaz – Osoba ${n}` })[0];
 }
 
 describe('EventApprovalPanel', () => {
@@ -49,6 +49,7 @@ describe('EventApprovalPanel', () => {
     expect(screen.queryByText('Osoba 19')).toBeNull();
     expand();
     expect(onExpandedChange).toHaveBeenCalledWith(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Lidé' }));
     expect(screen.getByRole('button', { name: 'Schválit pro fakturaci (2)' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Stáhnout XLSX' })).toBeVisible();
     expect(review(19)).toHaveTextContent('Nově ve frontě');

@@ -41,7 +41,7 @@ function errorFor(error: NonNullable<RpcResponse['error']>, hasInvoiceChange: bo
 export function assertShiftBatchAccess(scope: ShiftWorkflowScope, command: ShiftBatchCommand) {
   const denied = () => new ShiftWorkflowError('denied', 'K této společné evidenci nemáte oprávnění.');
   if (scope.source === 'supabase' && (!canonicalUuid.safeParse(scope.userId).success || !canonicalUuid.safeParse(scope.profileId).success)) throw denied();
-  if (command.kind !== 'transition' || command.action === 'confirm') {
+  if (command.kind !== 'transition' || command.action === 'confirm' || command.action === 'dispute') {
     if (scope.role !== 'crew' || scope.profileId !== command.contractorProfileId) throw denied();
   } else {
     if (scope.source === 'supabase' && command.action === 'approve' && !canonicalUuid.safeParse(command.billingQuoteId).success)

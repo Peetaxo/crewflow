@@ -73,16 +73,18 @@ describe('TimelogEvidenceSection', () => {
     render(<Controlled role="crewhead" initial={{ ...report(), status: 'pending_ch' }} onChange={changed} />);
     fireEvent.change(screen.getByLabelText('Poznámka pro Crew'), { target: { value: 'Please check' } });
     expect(changed).toHaveBeenLastCalledWith({ ...report(), status: 'pending_ch', reviewNote: 'Please check' });
+    fireEvent.click(screen.getByRole('button', { name: 'Jídlo a poznámky ke dni' }));
     expect(screen.getByLabelText('Poznámka Crew')).toHaveTextContent('Crew 1');
   });
 
-  it('uses the shared review reason without hiding the editable day note', () => {
+  it('preserves the original shift note while using the round’s shared correction reason', () => {
     const changed = vi.fn();
     render(<TimelogEvidenceSection timelog={{ ...report(), status: 'pending_ch' }} event={event} contractor={contractor}
       role="crewhead" editorSessionKey="shared" showReviewNoteEditor={false} onChange={changed} />);
     expect(screen.queryByLabelText('Poznámka pro Crew')).toBeNull();
-    fireEvent.change(screen.getByLabelText('Poznámka k záznamu'), { target: { value: 'Opravená poznámka dne' } });
-    expect(changed.mock.calls.at(-1)?.[0].days[0].note).toBe('Opravená poznámka dne');
+    expect(screen.queryByLabelText('Poznámka k záznamu')).toBeNull();
+    expect(changed).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Jídlo a poznámky ke dni' }));
     expect(screen.getByLabelText('Poznámka Crew')).toHaveTextContent('Crew 1');
   });
 

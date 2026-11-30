@@ -1,13 +1,12 @@
 import { useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { TimelogCorrectionNotice } from './TimelogCorrectionNotice';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '../../../components/ui/dialog';
 import { Button } from '../../../components/ui/button';
 import StatusBadge from '../../../components/shared/StatusBadge';
-import { TimelogReportSummary } from '../../shift-workflows/timelog-evidence-presentation';
-import { KM_RATE } from '../../../data';
+import { ManagerReportSummary } from './ManagerReportSummary';
 import type { Event, Role, Timelog } from '../../../types';
-import { calculateMealAllowance, calculateTotalHours } from '../../../utils';
 import { canSeeTimelogNote } from '../services/timelog-permissions';
-import { displayTimelogHours, displayTimelogMoney, timelogPeriod } from './timelog-summary-format';
+import { timelogPeriod } from './timelog-summary-format';
 
 type ReviewHeading = { person: string; event: Event };
 
@@ -17,8 +16,8 @@ export function TimelogReviewContent({ person, event, children, dismiss, onClose
   onCloseAutoFocus?: ComponentProps<typeof DialogContent>['onCloseAutoFocus'];
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
-  return <DialogContent closeLabel="Zavřít kontrolu výkazu"
-    className="max-h-[85dvh] w-[calc(100%-2rem)] max-w-lg overflow-y-auto overscroll-contain p-4 sm:p-6"
+  return <DialogContent data-approval-report closeLabel="Zavřít kontrolu výkazu"
+    className="z-[91] flex h-[100dvh] w-screen max-w-none flex-col overflow-y-auto overscroll-contain rounded-none border-0 bg-[var(--nodu-paper-strong)] px-[max(1rem,calc((100vw-48rem)/2))] pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))]"
     onOpenAutoFocus={e => { e.preventDefault(); heading.current?.focus({ preventScroll: true }); }}
     onKeyDown={e => {
       if (e.key === 'Escape' && !e.defaultPrevented && e.currentTarget.contains(e.target as Node)) {
@@ -27,7 +26,7 @@ export function TimelogReviewContent({ person, event, children, dismiss, onClose
       }
     }}
     onCloseAutoFocus={onCloseAutoFocus}>
-    <DialogHeader className="pr-10">
+    <DialogHeader className="border-b border-[var(--nodu-border)] pb-3 pr-10 text-left">
       <DialogTitle ref={heading} tabIndex={-1}>Kontrola výkazu</DialogTitle>
       <DialogDescription>{[person, event.name, event.job].filter(Boolean).join(' · ')}</DialogDescription>
     </DialogHeader>
@@ -35,36 +34,32 @@ export function TimelogReviewContent({ person, event, children, dismiss, onClose
   </DialogContent>;
 }
 
-export function PersonReviewTrigger({ person, event, busy, openRound, renderReview }: ReviewHeading & {
-  busy: boolean; openRound: () => boolean; renderReview: (close: () => void) => ReactNode;
+export function PersonReviewTrigger({ person, event, busy, openRound, renderReview, row }: ReviewHeading & {
+  row?: ReactNode; busy: boolean; openRound: () => boolean; renderReview: (close: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const changeOpen = (next: boolean) => {
     if (!busy && (!next || !openRound())) setOpen(next);
   };
   return <Dialog open={open} onOpenChange={changeOpen}>
-    <DialogTrigger asChild><button type="button" className="min-h-11 rounded-md text-left hover:underline">{person}</button></DialogTrigger>
+    <DialogTrigger asChild><button type="button" aria-label={person} className={row ? 'flex min-h-12 w-full items-center justify-between gap-3 py-2 text-left hover:bg-[var(--nodu-accent-soft)]'
+      : 'min-h-11 rounded-md text-left hover:underline'}>{row ?? person}</button></DialogTrigger>
     {open && <TimelogReviewContent person={person} event={event} dismiss={() => changeOpen(false)}>{renderReview(() => setOpen(false))}</TimelogReviewContent>}
   </Dialog>;
 }
 
-export function TimelogReviewDetails({ report, event, rate, role, busy, onEdit, onApprove, onReturn, children }: {
-  report: Timelog; event: Event; rate?: number; role: Role; busy: boolean;
+export function TimelogReviewDetails({ report, event, rate, role, busy, canReadCrewNote, onEdit, onApprove, onReturn, children }: {
+  report: Timelog; event: Event; rate?: number; role: Role; busy: boolean; canReadCrewNote?: boolean;
   onEdit?: () => void; onApprove?: () => void; onReturn?: () => void; children?: ReactNode;
 }) {
-  const hours = calculateTotalHours(report.days);
-  const mealsEnabled = Boolean(event.mealAllowanceEnabled);
-  const meals = calculateMealAllowance(report.days, { enabled: mealsEnabled });
-  const amount = rate == null ? null : hours * rate + report.km * KM_RATE + meals;
   return <>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <span className="text-sm">{timelogPeriod(report)}</span><StatusBadge status={report.status} />
     </div>
     {children}
-    <TimelogReportSummary days={report.days} km={report.km}
-      note={canSeeTimelogNote(role) ? report.note : ''} mealAllowanceEnabled={mealsEnabled} mealAllowanceTotal={meals} />
-    <p className="text-right text-sm font-semibold">{displayTimelogHours(hours)}{amount !== null && <> · {displayTimelogMoney(amount)}</>}</p>
-    {(onEdit || onReturn || onApprove) && <DialogFooter className="flex-wrap">
+    <TimelogCorrectionNotice report={report} />
+    <ManagerReportSummary report={report} event={event} rate={rate} showNote={canSeeTimelogNote(role) || Boolean(canReadCrewNote)} />
+    {(onEdit || onReturn || onApprove) && <DialogFooter className="sticky bottom-0 mt-auto flex-wrap border-t border-[var(--nodu-border)] bg-[var(--nodu-paper-strong)] py-3">
       {onEdit && <Button variant="outline" disabled={busy} onClick={onEdit}>Upravit výkaz</Button>}
       {onReturn && <Button variant="outline" disabled={busy} onClick={onReturn}>Vrátit k opravě</Button>}
       {onApprove && <Button disabled={busy} onClick={onApprove}>{role === 'crewhead' ? 'Schválit a poslat COO' : 'Schválit výkaz'}</Button>}

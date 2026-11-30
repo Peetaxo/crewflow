@@ -56,7 +56,11 @@ export function localShiftWorkflowId(kind: 'event' | 'timelog' | 'profile', valu
 
 export function canonicalizeLocalShiftData(data: LocalShiftData) {
   return {
-    events: data.events.map((event) => ({ ...structuredClone(event), supabaseId: localShiftWorkflowId('event', event.id) })),
+    events: data.events.map(event => ({
+      ...structuredClone(event), supabaseId: localShiftWorkflowId('event', event.id),
+      ...(event.contactProfileId ? { contactProfileId: localShiftWorkflowId('profile', event.contactProfileId) } : {}),
+      ...(event.timelogApproverProfileId ? { timelogApproverProfileId: localShiftWorkflowId('profile', event.timelogApproverProfileId) } : {}),
+    })),
     timelogs: data.timelogs.map(canonicalLocalReport),
     eventCrewAssignments: data.eventCrewAssignments.map((assignment) => ({
       ...assignment, eventSupabaseId: localShiftWorkflowId('event', assignment.eventId),

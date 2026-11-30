@@ -55,6 +55,7 @@ export interface Event {
   contactProfileId?: string | null;
   coordinatorProfileId?: string | null;
   contactApprovesHours?: boolean;
+  allowApproverTimelogEdits?: boolean;
   timelogApproverProfileId?: string | null;
   contactPerson?: string;
   contactPhone?: string;
@@ -217,6 +218,7 @@ export interface Timelog {
   km: number;
   note: string;
   reviewNote?: string;
+  crewDisputedAt?: string | null;
   status: TimelogStatus;
   crewConfirmationSnapshot?: TimelogChangeSnapshot | null;
   approvals?: TimelogApproval[];

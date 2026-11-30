@@ -29,11 +29,11 @@ describe('EventListCard', () => {
   });
   it('keeps normal cards on live report and crew presentation when no captured detail is supplied', () => {
     const props = { occurrence: { ...occurrence, kind: 'single' as const, dayCount: 1, dayIndex: 1 }, role: 'crewhead' as const, canManageEvents: true };
-    const { rerender } = render(<EventListCard {...props} />); expect(screen.getByText('Casy nezadane')).toBeInTheDocument();
+    const { rerender } = render(<EventListCard {...props} />); expect(screen.getByText('Časy nezadané')).toBeInTheDocument();
     liveDetail.timelogs = [{ id: 100, eid: 21, contractorProfileId: 'petr', status: 'pending_ch',
       days: [{ d: '2026-10-12', f: '09:00', t: '17:00', type: 'instal' }], km: 0, note: '', approvals: [] }];
     liveDetail.crewAssignments = [{ eventId: 21, contractorProfileId: 'petr', name: 'Živý Petr' }]; rerender(<EventListCard {...props} />);
-    expect(screen.getByText('Ceka CH')).toBeInTheDocument(); expect(screen.getByText(/09:00 - 17:00/)).toBeInTheDocument();
+    expect(screen.getByText('Čeká na CH')).toBeInTheDocument(); expect(screen.getByText(/09:00 - 17:00/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Živý Petr' })).toBeInTheDocument();
   });
   it('keeps the normal card presentation and independent action handlers', () => {
@@ -41,7 +41,7 @@ describe('EventListCard', () => {
     expect(card).toHaveAttribute('data-event-multiday', 'true'); expect(screen.getByTestId('event-list-accent')).toBeInTheDocument(); expect(screen.getByText('3 dny')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Petr' })); expect(props.onProfile).toHaveBeenCalledWith('petr'); expect(props.onOpen).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTitle('Smazat akci')); expect(props.onDelete).toHaveBeenCalledWith(event);
-    fireEvent.click(screen.getByRole('button', { name: 'Kopirovat akci na jiny den' })); expect(props.onCopy).toHaveBeenCalledWith(event);
+    fireEvent.click(screen.getByRole('button', { name: 'Kopírovat akci na jiný den' })); expect(props.onCopy).toHaveBeenCalledWith(event);
     fireEvent.keyDown(card, { key: 'Enter' }); expect(props.onOpen).toHaveBeenCalledOnce();
   });
   it('uses one checkbox interaction and text crew chips while selecting', () => {

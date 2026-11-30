@@ -1,12 +1,12 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { CalendarDays, ChevronDown, ChevronRight, Inbox, Users } from 'lucide-react';
+import { ArrowUpRight, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Users } from 'lucide-react';
 import StatusBadge from '../../../components/shared/StatusBadge';
 import { Dialog } from '../../../components/ui/dialog';
 import { TimelogReviewContent } from './TimelogReviewDialog';
 import { Button } from '../../../components/ui/button';
 import type { Event, Role, Timelog } from '../../../types';
 import { calculateTotalHours, formatShortDate } from '../../../utils';
-import { displayTimelogHours, timelogPeriod } from './timelog-summary-format';
+import { displayTimelogHours, displayTimelogMoney, timelogPeriod } from './timelog-summary-format';
 import { eventApprovalDays, eventAttendance, eventReportRows, queueLabel,
   type ApprovalDay, type DayRow, type ReportRow, type RosterMember } from './event-approval-overview';
 
@@ -15,13 +15,16 @@ interface EventApprovalPanelProps {
   reports: Timelog[];
   visibleReports: Timelog[];
   actionableIds: ReadonlySet<number>;
+  batchIds?: ReadonlySet<number>;
   personName: (report: Timelog) => string;
   assigneeName?: (report: Timelog) => string | null;
   roster: readonly RosterMember[] | null;
   reportsComplete?: boolean;
+  open?: boolean;
   includeHistory?: boolean;
   role: Role;
   bulkAction?: ReactNode;
+  amountFor?: (report: Timelog) => number | null;
   exportAction?: ReactNode;
   onExpandedChange?: (open: boolean) => void;
   onOpenReview?: (report: Timelog) => boolean;
@@ -80,6 +83,7 @@ function ReportButton({ row, role, assigneeName, onReview }: RowProps & { row: R
     </span>
     <span id={`${descriptionId}-status`} className="row-start-2 flex flex-wrap items-center gap-1.5 sm:col-start-2 sm:row-start-1">
       <StatusBadge status={actionable ? 'decision' : report.status} label={status} />
+      {report.crewDisputedAt && <strong className="text-xs text-[var(--nodu-warning-text)]">Nesouhlas crew</strong>}
       {newInQueue && <span className="inline-flex items-center gap-1 text-xs font-semibold text-[color:var(--nodu-text)]"><span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[color:var(--nodu-accent)]" />Nově ve frontě</span>}
     </span>
     <span id={`${descriptionId}-hours`} className="col-start-2 row-start-1 flex items-center gap-2 whitespace-nowrap text-xs font-semibold tabular-nums sm:col-start-3">
@@ -137,12 +141,21 @@ function DaysView({ rows, reports, ...rowProps }: RowProps & { rows: ReportRow[]
   </div>;
 }
 
-export function EventApprovalPanel({ event, reports, visibleReports, actionableIds, personName, assigneeName, roster,
-  reportsComplete = true, includeHistory = false, role, bulkAction, exportAction, onExpandedChange, onOpenReview, reviewBusy = false, renderReview }: EventApprovalPanelProps) {
-  const [expanded, setExpanded] = useState(false);
-  const [view, setView] = useState<'people' | 'days'>('people');
+export function EventApprovalPanel({ event, reports, visibleReports, actionableIds, batchIds, personName, assigneeName, roster,
+  open, reportsComplete = true, includeHistory = false, role, bulkAction, exportAction, amountFor, onExpandedChange, onOpenReview, reviewBusy = false, renderReview }: EventApprovalPanelProps) {
+  const [localOpen, setLocalOpen] = useState(false);
+  const expanded = open ?? localOpen;
+  const [view, setView] = useState<'people' | 'days'>('days');
   const [selection, setSelection] = useState<{ key: string; wasActionable: boolean } | null>(null);
   const panel = useRef<HTMLElement>(null);
+  const openButton = useRef<HTMLButtonElement>(null);
+  const backButton = useRef<HTMLButtonElement>(null);
+  const hadDetail = useRef(false);
+  useEffect(() => {
+    if (expanded) backButton.current?.focus({ preventScroll: true });
+    else if (hadDetail.current) openButton.current?.focus({ preventScroll: true });
+    hadDetail.current = expanded;
+  }, [expanded]);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const detailId = useId();
   const rows = useMemo(() => eventReportRows(reports, visibleReports, actionableIds, personName, includeHistory),
@@ -177,53 +190,56 @@ export function EventApprovalPanel({ event, reports, visibleReports, actionableI
   } };
   const closeReview = () => { if (!reviewBusy) setSelection(null); };
   const toggle = () => {
-    setExpanded(!expanded);
+    setLocalOpen(!expanded);
     setSelection(null);
     onExpandedChange?.(!expanded);
   };
 
-  return <section ref={panel} aria-label={`Schvalování akce ${event.name}`} className="nodu-panel min-w-0 rounded-[20px] p-3 text-[color:var(--nodu-text)] sm:p-4">
-    <header className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-2">
-      {mine > 0 && <div className="col-span-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border-l-[3px] border-[color:var(--nodu-accent)] bg-[color:var(--nodu-accent-soft)] px-3 py-2.5">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <Inbox size={17} aria-hidden="true" className="shrink-0 text-[color:var(--nodu-accent)]" />
-          <div>
-            <p className="text-sm font-semibold leading-snug tracking-[-0.015em] sm:text-base">{countReports(mine, mine === fresh)} {nextStep[role]}</p>
-            {fresh > 0 && fresh < mine && <p className="text-xs text-[color:var(--nodu-text-soft)]">{fresh} nově ve frontě</p>}
-          </div>
-        </div>
-        <span className="text-xs font-semibold tabular-nums">{displayTimelogHours(pending.reduce((hours, row) => hours + calculateTotalHours(row.report.days), 0))} k vyřízení</span>
-      </div>}
-      <div className="min-w-0">
-        <div className="mb-1.5 flex flex-wrap items-center gap-2">
-          {event.job && <span className="jn nodu-job-badge">{event.job}</span>}
-          {mine === 0 && (waiting ? <StatusBadge status="pending" label={`Ve schvalování (${waiting})`} />
-            : unfinished ? <StatusBadge status="needs_review" label={`K doplnění (${unfinished})`} />
-            : attendance.complete && attendance.expected > 0 && attendance.approved === attendance.expected
-              ? <StatusBadge status="approved" label="Všechny výkazy schváleny" /> : null)}
-        </div>
-        <h2 className="text-base font-semibold leading-tight tracking-[-0.02em] [overflow-wrap:anywhere] sm:text-lg">{event.name}</h2>
-        <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[11px] text-[color:var(--nodu-text-soft)]">
-          {event.startDate && <><CalendarDays size={12} aria-hidden="true" />{formatShortDate(event.startDate)}{event.endDate && event.endDate !== event.startDate && ` – ${formatShortDate(event.endDate)}`}<span aria-hidden="true">·</span></>}
-          <span>{countReports(reports.length)}</span>
-        </p>
-      </div>
-      <Button type="button" size="sm" variant="outline" aria-expanded={expanded} aria-controls={detailId}
-        aria-label={`${expanded ? 'Zavřít' : 'Otevřít'} akci ${event.name}`} onClick={toggle}
-        className="h-11 gap-1.5 px-2.5 text-xs sm:px-3">
-        <span>{expanded ? 'Zavřít' : 'Otevřít'}</span><ChevronDown size={15} aria-hidden="true" className={expanded ? 'rotate-180' : ''} />
-      </Button>
-      <div className="col-span-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-t border-[color:var(--nodu-border)] pt-2">
-        <dl aria-label="Účast za celou akci" className="flex flex-wrap gap-x-5 gap-y-1 text-xs">
-          <div className="flex items-baseline gap-1.5"><dt className="text-[color:var(--nodu-text-soft)]">Odevzdáno</dt><dd className="font-semibold tabular-nums">{attendance.submitted}{suffix}</dd></div>
-          <div className="flex items-baseline gap-1.5"><dt className="text-[color:var(--nodu-text-soft)]">Schváleno</dt><dd className="font-semibold tabular-nums">{attendance.approved}{suffix}</dd></div>
-        </dl>
-      </div>
-      {!attendance.complete && <p className="col-span-2 text-[11px] text-[color:var(--nodu-text-soft)]">Údaje o obsazení a výkazech nejsou úplné.</p>}
-      {missingNames.length > 0 && <p className="col-span-2 text-xs text-[color:var(--nodu-text-soft)]"><strong className="font-semibold">Bez výkazu ({missingNames.length})</strong> · {nameList(missingNames)}</p>}
-      {draftNames.length > 0 && <p className="col-span-2 text-xs text-[color:var(--nodu-text-soft)]"><strong className="font-semibold">Neodeslaný koncept ({draftNames.length})</strong> · {nameList(draftNames)}</p>}
+  const hours = pending.reduce((sum, row) => sum + calculateTotalHours(row.report.days), 0);
+  const eligible = batchIds ? pending.filter(row => batchIds.has(row.report.id)) : pending;
+  const batchHours = eligible.reduce((sum, row) => sum + calculateTotalHours(row.report.days), 0);
+  const amounts = eligible.map(row => amountFor?.(row.report) ?? null);
+  const amount = amounts.every((value): value is number => value !== null) ? amounts.reduce((sum, value) => sum + value, 0) : null;
+  const period = [formatShortDate(event.startDate), event.endDate !== event.startDate ? formatShortDate(event.endDate) : null].filter(Boolean).join(' – ');
+  const decision = countReports(mine, Boolean(mine && mine === fresh)) + ' ' + nextStep[role];
+  const counts = <dl aria-label="Účast za celou akci" className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+    <div className="flex gap-1"><dt>Odevzdáno</dt><dd>{attendance.submitted}{suffix}</dd></div>
+    <div className="flex gap-1"><dt>Schváleno</dt><dd>{attendance.approved}{suffix}</dd></div>
+  </dl>;
+  const missing = <>{missingNames.length > 0 && <p className="text-xs">Bez výkazu ({missingNames.length}) · {nameList(missingNames)}</p>}
+    {draftNames.length > 0 && <p className="text-xs">Neodeslaný koncept ({draftNames.length}) · {nameList(draftNames)}</p>}
+    {!attendance.complete && <p className="text-xs">Údaje o obsazení a výkazech nejsou úplné.</p>}</>;
+  const status = mine ? <StatusBadge status="decision" label={decision} />
+    : waiting ? <StatusBadge status="pending" label={`Ve schvalování (${waiting})`} />
+    : unfinished ? <StatusBadge status="needs_review" label={`K doplnění (${unfinished})`} />
+    : attendance.complete && attendance.expected > 0 && attendance.approved === attendance.expected
+      ? <StatusBadge status="approved" label="Všechny výkazy schváleny" /> : null;
+
+  if (!expanded) return <section aria-label={`Schvalování akce ${event.name}`} className="relative rounded-2xl border border-[var(--nodu-border)] bg-[var(--nodu-paper-strong)] p-4 text-[var(--nodu-text)]">
+    <div className="flex items-center justify-between"><span className="text-xs font-semibold text-[var(--nodu-text-soft)]">{event.job}</span><ArrowUpRight size={17} aria-hidden="true" /></div>
+    <h2 className="mt-1 text-xl font-semibold">{event.name}</h2>
+    <p className="mt-1 text-xs text-[var(--nodu-text-soft)]">{period} · <span>{countReports(reports.length)}</span></p>
+    <div className="my-2 flex items-center justify-between gap-2">{status}{mine > 0 && <strong className="text-sm">{displayTimelogHours(hours)}</strong>}</div>
+    {fresh > 0 && fresh < mine && <p className="text-xs">{fresh} nově ve frontě</p>}
+    <div className="space-y-1 text-[var(--nodu-text-soft)]">{counts}{missing}</div>
+    <button ref={openButton} type="button" aria-label={`Otevřít akci ${event.name}`} onClick={toggle} className="absolute inset-0 rounded-2xl focus-visible:outline-[var(--nodu-accent)]" />
+  </section>;
+  return <section data-approval-detail ref={panel} aria-label={`Schvalování akce ${event.name}`} className="mx-auto max-w-4xl space-y-4 text-[var(--nodu-text)]">
+    <header className="flex items-center justify-between gap-2 border-b border-[var(--nodu-border)] pb-2">
+      <Button ref={backButton} variant="ghost" aria-label="Zpět na schvalování" onClick={toggle}><ChevronLeft size={16} />Schvalování</Button>{exportAction}
     </header>
-    {expanded && <div id={detailId} className="mt-3 space-y-3 border-t border-[color:var(--nodu-border)] pt-3">
+    <div><p className="text-xs font-semibold text-[var(--nodu-text-soft)]">{event.job}</p>
+      <h1 className="mt-1 text-2xl font-semibold tracking-tight">{event.name}</h1><p className="mt-1 text-sm">{period}</p></div>
+    <div className="space-y-3 rounded-[20px] bg-[#30271f] p-4 text-white">
+      <div className="flex items-center gap-3"><span className="text-5xl font-semibold text-[#ff8a29]">{mine}</span><div>
+        {status}{fresh > 0 && fresh < mine && <p className="mt-1 text-xs">{fresh} nově ve frontě</p>}
+      </div></div>
+      {attendance.complete && attendance.expected > 0 && <div aria-hidden="true" className="flex h-2 overflow-hidden rounded bg-white/20">
+        <span className="bg-[#b4d5b7]" style={{ width: `${100 * attendance.approved / attendance.expected}%` }} />
+        <span className="bg-[#ff8a29]" style={{ width: `${100 * Math.min(mine, attendance.expected - attendance.approved) / attendance.expected}%` }} />
+      </div>}{counts}{missing}
+    </div>
+    <div id={detailId} className="space-y-3">
       <Dialog open={Boolean(selected)} onOpenChange={open => { if (!open) closeReview(); }}>
         {selected && <TimelogReviewContent person={selected.name} event={event} dismiss={closeReview} onCloseAutoFocus={e => {
           e.preventDefault();
@@ -235,17 +251,21 @@ export function EventApprovalPanel({ event, reports, visibleReports, actionableI
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div aria-label="Přehled akce" role="group" className="inline-flex rounded-[16px] border border-[color:var(--nodu-border)] bg-[color:var(--nodu-paper-strong)] p-1">
-            {(['people', 'days'] as const).map(mode => {
+            {(['days', 'people'] as const).map(mode => {
               const Icon = mode === 'people' ? Users : CalendarDays;
               return <Button key={mode} type="button" variant={view === mode ? 'secondary' : 'ghost'} aria-pressed={view === mode}
                 onClick={() => setView(mode)} className="h-11 gap-1.5 px-3 text-xs"><Icon aria-hidden="true" />{mode === 'people' ? 'Lidé' : 'Dny'}</Button>;
             })}
           </div>
-          {(bulkAction || exportAction) && <div className="flex max-w-full flex-wrap items-center gap-2">{bulkAction}{exportAction}</div>}
+
         </div>
         {view === 'people' ? <ReportList rows={rows} {...rowProps} /> : <DaysView rows={rows} reports={reports} {...rowProps} />}
         {!rows.length && <p className="px-1 py-2 text-sm text-[color:var(--nodu-text-soft)]">Pro toto zobrazení tu nejsou žádné výkazy.</p>}
       </div>
-    </div>}
+      {eligible.length > 0 && bulkAction && <footer className="sticky bottom-2 z-10 space-y-2 rounded-2xl border border-[var(--nodu-border)] bg-[var(--nodu-paper-strong)] p-3 shadow-lg [&_button]:w-full">
+        <div className="flex items-center justify-between text-sm"><span>{countReports(eligible.length)} · {displayTimelogHours(batchHours)}</span>{amount !== null && <strong>{displayTimelogMoney(amount)}</strong>}</div>
+        {bulkAction}
+      </footer>}
+    </div>
   </section>;
 }

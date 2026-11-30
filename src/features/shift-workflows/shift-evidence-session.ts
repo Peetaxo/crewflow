@@ -1,4 +1,6 @@
-import type { Role, Timelog } from '../../types';
+import { canEditTimelog } from '../timelogs/services/timelog-permissions';
+import { getActiveTimelogApproval } from '../timelogs/services/timelog-approval-state';
+import type { Event, Role, Timelog } from '../../types';
 import { createStableDraftUuid } from '../stable-draft-identity';
 import { mapTimelogConfirmationSnapshot } from '../timelogs/services/timelog-confirmation-snapshot';
 import type { ShiftInvoiceChange } from './shift-invoice-attachment';
@@ -16,6 +18,7 @@ export interface ShiftEvidenceState {
 type Attempt = { command: ShiftBatchCommand; revisions: Map<string, number>; invoice?: ShiftInvoiceChange };
 export function createShiftEvidenceSession(options: {
   context: ShiftWorkflowContext; role: Role;
+  actorProfileId?: string | null; actorUserId?: string | null; events?: Event[];
   write: (command: ShiftBatchCommand, assertCurrent: () => void, invoice?: ShiftInvoiceChange) => Promise<ShiftBatchResult>;
   assertCurrent: () => void;
   onSaved?: (result: ShiftBatchResult) => void | Promise<void>;
@@ -50,7 +53,14 @@ export function createShiftEvidenceSession(options: {
   const canEdit = (report: Timelog) => {
     const frozen = state.context.activeRound?.timelogIds.includes(report.supabaseId!);
     if (options.role === 'crewhead') return Boolean(frozen && report.status === 'pending_ch');
-    if (options.role !== 'crew') return false;
+    if (options.role === 'coo') {
+      const round = state.context.activeRound;
+      return Boolean(frozen && round?.status === 'pending_coo' && options.actorUserId && round.timelogIds.every(id => {
+        const part = state.context.timelogs.find(t => t.supabaseId === id);
+        return part && getActiveTimelogApproval(part)?.approverUserId === options.actorUserId
+          && canEditTimelog(part, 'coo', options.actorProfileId, options.events?.find(e => e.supabaseId === part.eventSupabaseId));
+      }));
+    }
     return state.cohort === 'confirmation' ? Boolean(frozen && report.status === 'pending_crew_confirmation')
       : !frozen && (report.status === 'draft' || report.status === 'rejected');
   };
@@ -61,7 +71,7 @@ export function createShiftEvidenceSession(options: {
       const changedSince = revisions.get(raw.id) !== attempt.revisions.get(raw.id);
       savedRevisions.set(raw.id, attempt.revisions.get(raw.id)!);
       return { ...report, status: raw.status, updatedAt: raw.updated_at, submittedAt: raw.submitted_at ?? undefined,
-        approvedAt: raw.approved_at ?? undefined, reviewNote: raw.review_note ?? '',
+        crewDisputedAt: raw.crew_disputed_at ?? undefined, approvedAt: raw.approved_at ?? undefined, reviewNote: raw.review_note ?? '',
         crewConfirmationSnapshot: mapTimelogConfirmationSnapshot(raw.crew_confirmation_snapshot, raw),
         ...(changedSince ? {} : { km: raw.km, note: raw.note, days: raw.days.map((d) => ({
           id: d.id, d: d.date, f: d.time_from, t: d.time_to, type: d.day_type, note: d.note, meal: d.meal, meals: [...d.meals],
@@ -131,7 +141,7 @@ export function createShiftEvidenceSession(options: {
       if (!original || !canEdit(original) || (state.busy && state.busyKind !== 'save')) throw new ShiftWorkflowError('denied', 'Tuto část evidence nyní nelze upravit.');
       revisions.set(original.supabaseId!, revisions.get(original.supabaseId!)! + 1);
       publish({ context: { ...state.context, timelogs: state.context.timelogs.map((t) => t !== original ? t : {
-        ...original, days: structuredClone(next.days), km: next.km, note: next.note,
+        ...original, days: structuredClone(next.days), km: next.km, note: options.role === 'crew' ? next.note : original.note,
       }) }, error: null });
     },
     setCohort: (cohort: ShiftDraftCohort) => {
@@ -149,6 +159,9 @@ export function createShiftEvidenceSession(options: {
       return prepareShiftSubmission(state.context, createStableDraftUuid(), createStableDraftUuid());
     }, invoice),
     transition: (action: ShiftRoundAction, detail: { note?: string; affectedEventId?: string; billingQuoteId?: string; invoice?: ShiftInvoiceChange } = {}) => execute(() => {
+      if (action === 'correct' && state.context.timelogs.filter(t => state.context.activeRound?.timelogIds.includes(t.supabaseId!)).some(t => !canEdit(t))) {
+        throw new ShiftWorkflowError('denied', 'Tuto úpravu nemůžete odeslat.');
+      }
       if (state.dirty && action !== 'correct') throw new ShiftWorkflowError('blocked', 'Nejdříve uložte úpravy nebo je odešlete crew k potvrzení.');
       return prepareShiftTransition(state.context, createStableDraftUuid(), action, detail);
     }, detail.invoice),

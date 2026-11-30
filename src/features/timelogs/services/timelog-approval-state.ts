@@ -27,7 +27,7 @@ export const isTimelogWaitingForProfile = (
 /** Local edits may preserve updatedAt, so compare the reviewed evidence as well as both versions. */
 export const getTimelogReviewKey = (report: Timelog): string => JSON.stringify([
   report.id, report.supabaseId, report.eventSupabaseId ?? report.eid, report.contractorProfileId,
-  report.status, report.updatedAt,
+  report.status, report.updatedAt, report.crewDisputedAt,
   (report.approvals ?? []).filter(approval => approval.supersededAt === null).map(approval => [
     approval.id, approval.updatedAt, approval.timelogId, approval.status, approval.approverProfileId, approval.approverUserId,
   ]),

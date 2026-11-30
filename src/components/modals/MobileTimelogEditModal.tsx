@@ -1,11 +1,14 @@
 import React from 'react';
 import { Save, Send, X } from 'lucide-react';
 import { toast } from 'sonner';
+import { useAuth } from '../../app/providers/useAuth';
 import { useAppContext } from '../../context/useAppContext';
 import { KM_RATE } from '../../data';
 import { calculateMealAllowance, calculateTotalHours, normalizeMealSelection } from '../../utils';
-import { getTimelogDependencies, reloadTimelogForEditor, saveTimelog } from '../../features/timelogs/services/timelogs.service';
-import { canEditTimelog, canSubmitTimelog } from '../../features/timelogs/services/timelog-permissions';
+import { getTimelogDependencies, reloadTimelogForEditor, saveTimelog, updateTimelogStatuses } from '../../features/timelogs/services/timelogs.service';
+import { canEditTimelog, canSubmitTimelog, correctionReviewStatus } from '../../features/timelogs/services/timelog-permissions';
+import { getTimelogReviewKey } from '../../features/timelogs/services/timelog-approval-state';
+import { CorrectionPreview, TimelogCorrectionNotice } from '../../features/timelogs/components/TimelogCorrectionNotice';
 import type { Contractor, Event, Role, Timelog } from '../../types';
 import { listenForEdgeSwipe } from '../../lib/edge-swipe-touch';
 import { Button } from '../ui/button';
@@ -82,15 +85,19 @@ type MobileTimelogSessionProps = {
   event: Event;
   contractor: Contractor;
   role: Role;
+  actorProfileId?: string | null;
   setEditingTimelog: (next: Timelog | null) => void;
   onContractorDetail: () => void;
 };
 
-const MobileTimelogSession = ({ initialTimelog, event, contractor, role, setEditingTimelog, onContractorDetail }: MobileTimelogSessionProps) => {
+const MobileTimelogSession = ({ initialTimelog, event, contractor, role, actorProfileId, setEditingTimelog, onContractorDetail }: MobileTimelogSessionProps) => {
   const [editingTimelog, setDraft] = React.useState(initialTimelog);
   const latestDraftRef = React.useRef(initialTimelog);
   const [editorSessionKey] = React.useState(() => String(initialTimelog.supabaseId ?? initialTimelog.id));
   const [isSubmitReviewOpen, setIsSubmitReviewOpen] = React.useState(false);
+  const [reviewingChanges, setReviewingChanges] = React.useState(false);
+  const [disputing, setDisputing] = React.useState(false);
+  const [disputeReason, setDisputeReason] = React.useState('');
   const [autosaveState, setAutosaveState] = React.useState<AutosaveState>('idle');
   const [isSaving, setIsSaving] = React.useState(false);
   const [saveError, setSaveError] = React.useState<string | null>(null);
@@ -165,7 +172,7 @@ const MobileTimelogSession = ({ initialTimelog, event, contractor, role, setEdit
   };
 
   const handleChange = (next: Timelog) => {
-    if (retiredRef.current || saveInFlightRef.current || !canEditTimelog(next, role)) return;
+    if (retiredRef.current || saveInFlightRef.current || !canEditTimelog(next, role, actorProfileId, event)) return;
     latestDraftRef.current = next;
     setDraft(next);
     setEditingTimelog(next);
@@ -183,7 +190,7 @@ const MobileTimelogSession = ({ initialTimelog, event, contractor, role, setEdit
   };
 
   const saveCurrentTimelog = async (status?: Timelog['status']) => {
-    if (retiredRef.current || saveInFlightRef.current || !canEditTimelog(latestDraftRef.current, role)) return;
+    if (retiredRef.current || saveInFlightRef.current || !canEditTimelog(latestDraftRef.current, role, actorProfileId, event)) return;
     saveInFlightRef.current = true;
     setIsSaving(true);
     clearAutosaveTimer();
@@ -202,10 +209,10 @@ const MobileTimelogSession = ({ initialTimelog, event, contractor, role, setEdit
     }
   };
 
-  const isReadOnly = !canEditTimelog(editingTimelog, role);
+  const isReadOnly = !canEditTimelog(editingTimelog, role, actorProfileId, event);
   const readOnlyCopy = isReadOnly ? getReadOnlyTimelogCopy(editingTimelog.status) : null;
   const isCrewWorkflow = role === 'crew';
-  const isCrewHeadCorrection = role === 'crewhead' && editingTimelog.status === 'pending_ch';
+  const isManagerCorrection = role !== 'crew' && !isReadOnly;
   const canSubmitCurrentTimelog = canSubmitTimelog(editingTimelog, role);
   const displayDays = editingTimelog.days;
   const draftKm = editingTimelog.km;
@@ -214,14 +221,14 @@ const MobileTimelogSession = ({ initialTimelog, event, contractor, role, setEdit
   const totalHours = calculateTotalHours(displayDays);
   const totalMealAllowance = calculateMealAllowance(displayDays, { enabled: mealAllowanceEnabled });
   const totalCompensation = totalHours * contractor.rate + draftKm * KM_RATE + totalMealAllowance;
-  const saveButtonLabel = isCrewHeadCorrection ? 'Odeslat k potvrzení Crew' : isCrewWorkflow ? 'Uložit výkaz' : 'Uložit změny';
+  const saveButtonLabel = isManagerCorrection ? (reviewingChanges ? 'Odeslat k potvrzení Crew' : 'Zkontrolovat úpravy') : isCrewWorkflow ? 'Uložit výkaz' : 'Uložit změny';
   const submitButtonLabel = editingTimelog.status === 'pending_crew_confirmation' ? 'Potvrdit a odeslat'
     : editingTimelog.status === 'rejected' ? 'Odeslat znovu' : 'Odeslat ke kontrole';
   const submitDialogTitle = editingTimelog.status === 'pending_crew_confirmation' ? 'Potvrdit úpravy?'
     : editingTimelog.status === 'rejected' ? 'Odeslat výkaz znovu?' : 'Odeslat výkaz ke kontrole?';
   const handleSaveDraft = async () => {
     try {
-      await saveCurrentTimelog(isCrewHeadCorrection ? 'pending_crew_confirmation' : editingTimelog.status === 'rejected' ? 'draft' : undefined);
+      await saveCurrentTimelog(isManagerCorrection ? 'pending_crew_confirmation' : editingTimelog.status === 'rejected' ? 'draft' : undefined);
     } catch (error) {
       if (!retiredRef.current) {
         const message = error instanceof Error ? error.message : 'Nepodařilo se uložit výkaz.';
@@ -232,7 +239,7 @@ const MobileTimelogSession = ({ initialTimelog, event, contractor, role, setEdit
   };
   const confirmSubmitForReview = async () => {
     try {
-      await saveCurrentTimelog('pending_ch');
+      await saveCurrentTimelog(editingTimelog.status === 'pending_crew_confirmation' ? correctionReviewStatus(editingTimelog) : 'pending_ch');
     } catch (error) {
       if (!retiredRef.current) {
         const message = error instanceof Error ? error.message : 'Nepodařilo se odeslat výkaz ke kontrole.';
@@ -240,6 +247,23 @@ const MobileTimelogSession = ({ initialTimelog, event, contractor, role, setEdit
         setSaveError(message);
         toast.error(message);
       }
+    }
+  };
+  const submitDispute = async () => {
+    if (!disputeReason.trim() || saveInFlightRef.current || retiredRef.current) return;
+    saveInFlightRef.current = true;
+    setIsSaving(true);
+    try {
+      await updateTimelogStatuses([initialTimelog.id], 'dispute', { currentProfileId: actorProfileId,
+        note: disputeReason.trim(), expectedReviewKeys: [getTimelogReviewKey(initialTimelog)],
+        assertCurrent: () => { if (retiredRef.current) throw new Error('Výkaz byl uzavřen.'); },
+      });
+      if (!retiredRef.current) setEditingTimelog(null);
+    } catch (cause) {
+      if (!retiredRef.current) setSaveError(cause instanceof Error ? cause.message : 'Nesouhlas se nepodařilo odeslat.');
+    } finally {
+      saveInFlightRef.current = false;
+      if (!retiredRef.current) setIsSaving(false);
     }
   };
   const reloadCurrentTimelog = async () => {
@@ -414,6 +438,7 @@ const MobileTimelogSession = ({ initialTimelog, event, contractor, role, setEdit
   return (
     <div className="nodu-mobile-timelog-layer fixed inset-0 z-[90] flex items-end">
       <section
+        data-approval-report
         ref={timelogModalRef}
         className={timelogModalClassName}
         style={timelogModalStyle}
@@ -470,17 +495,20 @@ const MobileTimelogSession = ({ initialTimelog, event, contractor, role, setEdit
             </Button>
           </div>
         )}
-        <div className="min-h-0 flex-1 overflow-y-auto touch-pan-y touch-pinch-zoom">
-        <TimelogEvidenceSection
+        <div className="mx-auto min-h-0 w-full max-w-4xl flex-1 overflow-y-auto px-3 pt-3 touch-pan-y touch-pinch-zoom">
+        <TimelogCorrectionNotice report={editingTimelog} />
+        {disputing && <label className="block space-y-2 p-4 text-sm font-semibold">Důvod nesouhlasu
+          <textarea autoFocus value={disputeReason} onChange={e => setDisputeReason(e.target.value)} className="block w-full rounded-xl border p-3 text-[var(--nodu-text)]" /></label>}
+        {reviewingChanges ? <CorrectionPreview before={initialTimelog} after={editingTimelog} reason={editingTimelog.reviewNote ?? ''} /> : <TimelogEvidenceSection
           timelog={editingTimelog}
           event={event}
           contractor={contractor}
-          role={role}
+          role={role} actorProfileId={actorProfileId}
           readOnly={isReadOnly}
           busy={isSaving}
           editorSessionKey={editorSessionKey}
           onChange={handleChange}
-        />
+        />}
         </div>
         {editingTimelog.status === 'draft' && autosaveState !== 'idle' && (
           <div className="nodu-mobile-timelog-day-feedback" aria-live="polite">
@@ -493,7 +521,11 @@ const MobileTimelogSession = ({ initialTimelog, event, contractor, role, setEdit
         <footer
           className={`nodu-mobile-timelog-footer${canSubmitCurrentTimelog ? ' nodu-mobile-timelog-footer--split' : ''}`}
         >
-          {readOnlyCopy ? (
+          {role === 'crew' && editingTimelog.status === 'pending_crew_confirmation' && <Button variant="outline" disabled={isSaving}
+            onClick={() => setDisputing(!disputing)}>{disputing ? 'Zrušit nesouhlas' : 'Nesouhlasím se změnou'}</Button>}
+          {disputing && <Button disabled={isSaving || !disputeReason.trim()} onClick={() => { void submitDispute(); }}>Odeslat nesouhlas</Button>}
+          {reviewingChanges && <Button variant="outline" onClick={() => setReviewingChanges(false)}>Zpět na úpravy</Button>}
+          {!disputing && (readOnlyCopy ? (
             <div className="nodu-mobile-timelog-readonly-footer" aria-live="polite">
               <span>{readOnlyCopy.title}</span>
               <small>{readOnlyCopy.detail}</small>
@@ -502,13 +534,13 @@ const MobileTimelogSession = ({ initialTimelog, event, contractor, role, setEdit
             <Button
               type="button"
               variant={canSubmitCurrentTimelog ? 'outline' : 'default'}
-              onClick={handleSaveDraft}
-              disabled={isSaving}
+              onClick={isManagerCorrection && !reviewingChanges ? () => setReviewingChanges(true) : handleSaveDraft}
+              disabled={isSaving || isManagerCorrection && !editingTimelog.reviewNote?.trim()}
             >
               <Save size={16} /> {saveButtonLabel}
             </Button>
-          )}
-          {!readOnlyCopy && canSubmitCurrentTimelog && (
+          ))}
+          {!disputing && !readOnlyCopy && canSubmitCurrentTimelog && (
             <Button
               type="button"
               onClick={handleSubmitForReview}
@@ -540,6 +572,7 @@ const MobileTimelogSession = ({ initialTimelog, event, contractor, role, setEdit
 };
 
 const MobileTimelogEditModal: React.FC = () => {
+  const { currentProfileId } = useAuth();
   const { editingTimelog, setEditingTimelog, setCurrentTab, setSelectedContractorProfileId, role } = useAppContext();
   const { contractors, events } = getTimelogDependencies();
   if (!editingTimelog) return null;
@@ -551,7 +584,7 @@ const MobileTimelogEditModal: React.FC = () => {
     : events.find((item) => item.id === editingTimelog.eid);
   if (!contractor || !event) return null;
   const identity = JSON.stringify([
-    role, contractor.profileId, event.supabaseId ?? event.id,
+    role, currentProfileId, editingTimelog.supabaseId ?? editingTimelog.id, contractor.profileId, event.supabaseId ?? event.id,
     editingTimelog.status,
   ]);
   return <MobileTimelogSession
@@ -559,7 +592,7 @@ const MobileTimelogEditModal: React.FC = () => {
     initialTimelog={editingTimelog}
     event={event}
     contractor={contractor}
-    role={role}
+    role={role} actorProfileId={currentProfileId}
     setEditingTimelog={setEditingTimelog}
     onContractorDetail={() => {
       if (!contractor.profileId) return;

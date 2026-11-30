@@ -55,6 +55,10 @@ export interface AppContextType {
   setEventsCalendarMode: (mode: 'month' | 'week') => void;
   eventsFilter: 'upcoming' | 'past' | 'all';
   setEventsFilter: (filter: 'upcoming' | 'past' | 'all') => void;
+  approvalEventId: number | string | null;
+  setApprovalEventId: (id: number | string | null) => void;
+  eventListDate: string | null;
+  setEventListDate: (date: string | null) => void;
   eventsCalendarDate: string;
   setEventsCalendarDate: (date: string) => void;
   handleDelete: () => Promise<void>;

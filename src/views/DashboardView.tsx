@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { CalendarDays, ChevronRight, ClipboardCheck, UserPlus, Users } from 'lucide-react';
+import { ChevronRight, UserPlus } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { endOfMonth, format, startOfMonth } from 'date-fns';
 import { cs } from 'date-fns/locale';
@@ -21,6 +21,9 @@ import { useReceiptsQuery } from '../features/receipts/queries/useReceiptsQuery'
 import { useInvoicesQuery } from '../features/invoices/queries/useInvoicesQuery';
 import { getTimelogReviewKey } from '../features/timelogs/services/timelog-approval-state';
 import DashboardApprovalRow from './DashboardApprovalRow';
+import DashboardPriorities from './DashboardPriorities';
+import { canReviewEventReport } from '../features/timelogs/services/timelog-permissions';
+import { splitEventRounds } from '../features/shift-workflows/approval-inbox';
 
 type PendingCrewApplicationViewModel = {
   application: EventApplication;
@@ -39,10 +42,6 @@ const applicationMatchesDashboardEvent = (application: EventApplication, event: 
   || idsMatch(application.eventSupabaseId, event.id)
 );
 
-const findTimelogEvent = (events: Event[], timelog: Timelog) => events.find(event => timelog.eventSupabaseId
-  ? event.supabaseId === timelog.eventSupabaseId
-  : idsMatch(event.id, timelog.eid) || idsMatch(event.supabaseId, timelog.eid));
-
 const DashboardView = () => {
   const {
     role,
@@ -52,6 +51,10 @@ const DashboardView = () => {
     setSelectedEventId,
     setEventTab,
     setEditingTimelog,
+    setApprovalEventId,
+    setEventListDate,
+    setEventsViewMode,
+    setEventsFilter,
   } = useAppContext();
   const { currentProfileId } = useAuth();
   const eventsQuery = useEventsQuery();
@@ -94,14 +97,27 @@ const DashboardView = () => {
     ));
   }, [eventsQuery.data, searchQuery]);
 
+  const eventsById = useMemo(() => {
+    const result = new Map<string, Event>();
+    for (const event of events) {
+      result.set(String(event.id), event);
+      if (event.supabaseId) result.set(event.supabaseId, event);
+    }
+    return result;
+  }, [events]);
+  const findTimelogEvent = useCallback((report: Timelog) => eventsById.get(report.eventSupabaseId ?? String(report.eid)), [eventsById]);
+  const reportsInScope = useMemo(() => {
+    const reports = timelogsQuery.data ?? [];
+    return role === 'coo' ? reports.filter(report => canReviewEventReport(report, findTimelogEvent(report), currentProfileId)) : reports;
+  }, [timelogsQuery.data, role, findTimelogEvent, currentProfileId]);
   const timelogs = useMemo(() => {
-    const safeTimelogs = timelogsQuery.data ?? [];
+    const safeTimelogs = reportsInScope;
     const query = searchQuery.trim().toLowerCase();
 
     if (!query) return safeTimelogs;
 
     return safeTimelogs.filter((timelog) => {
-      const event = findTimelogEvent(events, timelog);
+      const event = findTimelogEvent(timelog);
       const contractor = findContractor(timelog.contractorProfileId);
       if (!event || !contractor) return false;
 
@@ -111,7 +127,7 @@ const DashboardView = () => {
         || contractor.name.toLowerCase().includes(query)
       );
     });
-  }, [events, findContractor, searchQuery, timelogsQuery.data]);
+  }, [findTimelogEvent, findContractor, searchQuery, reportsInScope]);
 
   const receipts = useMemo(() => {
     const safeReceipts = receiptsQuery.data ?? [];
@@ -155,24 +171,20 @@ const DashboardView = () => {
     });
   }, [events, findContractor, invoicesQuery.data, searchQuery]);
 
-  const findEvent = useCallback((id: number) => (
-    events.find((event) => event.id === id) ?? null
-  ), [events]);
-
   const roleLabel = role === 'crewhead' ? 'Pohled CrewHead' : 'Pohled COO';
   const reviewLabel = role === 'crewhead' ? 'Ke kontrole (CH)' : 'Ke schvaleni (COO)';
 
   const sharedApprovals = useSharedApprovals(timelogsQuery.data ?? [], events, contractors);
   const inbox = sharedApprovals.inboxFor(role === 'crew' ? [] : timelogs);
   const pendingForMe = searchQuery.trim() && role !== 'crew'
-    ? sharedApprovals.inboxFor(timelogsQuery.data ?? []).count
+    ? sharedApprovals.inboxFor(reportsInScope).count
     : inbox.count;
   const emptyApprovalMessage = searchQuery.trim()
     ? 'Žádné výkazy neodpovídají hledání.'
     : 'Žádné výkazy teď nečekají na tebe.';
   const approvalRows = inbox.legacy.slice(0, isMobile ? 3 : 4).map((timelog) => {
     const contractor = findContractor(timelog.contractorProfileId);
-    const event = findTimelogEvent(events, timelog);
+    const event = findTimelogEvent(timelog);
     if (!contractor || !event) return null;
     return <DashboardApprovalRow
       key={JSON.stringify([sharedApprovals.identityKey, role, currentProfileId, getTimelogReviewKey(timelog)])}
@@ -189,7 +201,6 @@ const DashboardView = () => {
     ), 0);
   const actionableEvents = filteredEvents.filter((event) => getEventStatus(event) !== 'past');
   const needsFilling = actionableEvents.filter((event) => event.filled < event.needed).length;
-  const openCrewSlots = actionableEvents.reduce((sum, event) => sum + Math.max(0, event.needed - event.filled), 0);
   const incompleteEvents = actionableEvents.filter((event) => (
     !event.address?.trim()
     || (!event.contactProfileId && !event.contactPerson?.trim())
@@ -229,7 +240,7 @@ const DashboardView = () => {
       onClick: () => openEventDetail(event),
     })),
     ...timelogsWaitingForCrew.slice(0, 2).map((timelog) => {
-      const event = findEvent(timelog.eid);
+      const event = findTimelogEvent(timelog);
       const contractor = findContractor(timelog.contractorProfileId);
 
       return {
@@ -295,51 +306,46 @@ const DashboardView = () => {
   };
 
   if (isMobile && (role === 'crewhead' || role === 'coo')) {
+    const reportsByEvent = new Map<Event, Timelog[]>();
+    for (const report of reportsInScope) {
+      const event = findTimelogEvent(report);
+      if (!event) continue;
+      const group = reportsByEvent.get(event);
+      if (group) group.push(report); else reportsByEvent.set(event, [report]);
+    }
+    const eventRounds = splitEventRounds(timelogs, inbox.rounds, sharedApprovals.scope?.source === 'local');
+    const eventQueueIds = new Set([...inbox.legacy, ...eventRounds.byReport.keys()].map(report => report.id));
+    const actionableIds = new Set([...inbox.legacy, ...inbox.rounds.flatMap(group => group.timelogs)].map(report => report.id));
+    const openDay = (date: string) => {
+      setEventListDate(date);
+      setEventsViewMode('list');
+      setEventsFilter('upcoming');
+      openTab('events');
+    };
+    const openApprovals = (event?: Event) => {
+      setApprovalEventId(event ? event.supabaseId ?? event.id : null);
+      openTab('timelogs');
+    };
     return (
-      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="nodu-management-overview-mobile">
+      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="nodu-management-overview-mobile dashboard-priorities">
         <header className="nodu-management-overview-header">
-          <p className="nodu-dashboard-kicker">Management</p>
-          <h1 className="nodu-management-overview-title">Přehled</h1>
-          <p className="nodu-management-overview-lead">
-            {role === 'crewhead' ? 'CH pohled' : 'COO pohled'} · <time dateTime={monthStart.slice(0, 7)}>{monthLabel}</time>
-          </p>
+          <div className="dashboard-mobile-bar"><h1><img src="/nodu-mark.svg" alt="" />Přehled</h1><span>{role === 'crewhead' ? 'CH' : 'COO'}</span></div>
+          <time dateTime={format(currentDate, 'yyyy-MM-dd')}>{format(currentDate, 'EEEE d. MMMM', { locale: cs })}</time>
+          <p className="dashboard-greeting">Dobrý den</p>
         </header>
-
-        <section className="nodu-management-overview-grid" aria-label="Rychlý stav">
-          <button type="button" className="nodu-management-overview-tile nodu-management-overview-tile--primary" onClick={() => openTab('timelogs')}>
-            <span className="nodu-management-overview-tile-icon"><ClipboardCheck size={18} aria-hidden="true" /></span>
-            <span className="nodu-management-overview-tile-label">Ke schválení</span>
-            <strong>{formatCount(pendingForMe, 'výkaz', 'výkazy', 'výkazů')}</strong>
-            <span>{reviewLabel}</span>
-          </button>
-
-          <button type="button" className="nodu-management-overview-tile" onClick={() => openTab('events')}>
-            <span className="nodu-management-overview-tile-icon"><Users size={18} aria-hidden="true" /></span>
-            <span className="nodu-management-overview-tile-label">Obsazení</span>
-            <strong>{formatCount(openCrewSlots, 'volné místo', 'volná místa', 'volných míst')}</strong>
-            <span>{needsFilling ? `${needsFilling} akce k řešení` : 'Vše obsazeno'}</span>
-          </button>
-        </section>
-
-        <section className="nodu-management-overview-strip" aria-label="Další stav">
-          <div>
-            <span>Faktury</span>
-            <strong>{pendingInvoices}</strong>
-          </div>
-          <div>
-            <span>Účtenky</span>
-            <strong>{pendingReceipts}</strong>
-          </div>
-          <div>
-            <span>Hodiny</span>
-            <strong>{Math.round(approvedHours)}h</strong>
-          </div>
-        </section>
+        <DashboardPriorities now={currentDate} events={filteredEvents} reportsByEvent={reportsByEvent}
+          count={inbox.count} ready={Boolean(timelogsQuery.data) && sharedApprovals.ready !== false} actionableIds={actionableIds}
+          eventQueueIds={eventQueueIds} openDay={openDay} openEvent={(event, date) => {
+            if (date) setEventListDate(date);
+            openEventDetail(event);
+          }} openApprovals={openApprovals} />
 
         {pendingCrewApplications.length > 0 && (
-          <section className="nodu-management-overview-section nodu-management-overview-section--compact">
+          <details className="dashboard-priority-disclosure">
+            <summary>Přihlášky crew <small>{formatCount(pendingCrewApplications.length, 'nová', 'nové', 'nových')}</small></summary>
+            <section aria-label="Přihlášky crew">
             <div className="nodu-management-overview-section-header">
-              <h2>Přihlášky crew</h2>
+              <h2>Čekající přihlášky</h2>
               <button type="button" onClick={() => openEventDetail(pendingCrewApplications[0].event)}>
                 Otevřít
               </button>
@@ -367,48 +373,13 @@ const DashboardView = () => {
                 </button>
               ))}
             </div>
-          </section>
+            </section>
+          </details>
         )}
 
-        <section className="nodu-management-overview-section">
-          <div className="nodu-management-overview-section-header">
-            <h2>Schvalování</h2>
-            <button type="button" onClick={() => openTab('timelogs')}>Otevřít schvalování</button>
-          </div>
-          <div className="nodu-management-overview-list">
-            {sharedApprovals.cards(timelogs, inbox.rounds)}
-            {approvalRows}
-
-            {timelogsQuery.data && sharedApprovals.ready !== false && inbox.count === 0 && (
-              <div className="nodu-dashboard-empty">{emptyApprovalMessage}</div>
-            )}
-          </div>
-        </section>
-
-        <section className="nodu-management-overview-section">
-          <div className="nodu-management-overview-section-header">
-            <h2>Nejbližší akce</h2>
-            <button type="button" onClick={() => openTab('events')}>Otevřít akce</button>
-          </div>
-          <div className="nodu-management-overview-list">
-            {upcomingEvents.slice(0, 3).map((event) => (
-              <button key={event.id} type="button" className="nodu-management-overview-row" onClick={() => openEventDetail(event)}>
-                <span className="nodu-management-overview-tile-icon"><CalendarDays size={18} aria-hidden="true" /></span>
-                <div className="min-w-0 flex-1">
-                  <strong>{event.name}</strong>
-                  <span>{formatDateRange(event.startDate, event.endDate)} · {event.filled}/{event.needed}</span>
-                </div>
-                <ChevronRight size={16} aria-hidden="true" />
-              </button>
-            ))}
-
-            {upcomingEvents.length === 0 && (
-              <div className="nodu-dashboard-empty">Žádné nadcházející akce</div>
-            )}
-          </div>
-        </section>
-
-        <section className="nodu-management-overview-section nodu-management-overview-section--compact">
+        <details className="dashboard-priority-disclosure">
+          <summary>Rozpracované položky <small>{formatCount(incompleteTotal, 'položka', 'položky', 'položek')}</small></summary>
+          <section aria-label="Rozpracované">
           <div className="nodu-management-overview-section-header">
             <h2>Rozpracované</h2>
             <button type="button" onClick={openIncompleteItems}>Zobrazit</button>
@@ -436,7 +407,36 @@ const DashboardView = () => {
           ) : (
             <div className="nodu-dashboard-empty">Všechno důležité je doplněné</div>
           )}
+          </section>
+        </details>
+        {(inbox.count > 0 || sharedApprovals.ready === false || !timelogsQuery.data) && <section className="nodu-management-overview-section">
+          <div className="nodu-management-overview-section-header">
+            <h2>Schvalování</h2>
+            <button type="button" onClick={() => { setApprovalEventId(null); openTab('timelogs'); }}>Otevřít schvalování</button>
+          </div>
+          <div className="nodu-management-overview-list">
+            {sharedApprovals.cards(timelogs, inbox.rounds)}
+            {approvalRows}
+
+          </div>
+        </section>}
+
+        <section className="nodu-management-overview-strip" aria-label="Další stav">
+          <div>
+            <span>Faktury</span>
+            <strong>{pendingInvoices}</strong>
+          </div>
+          <div>
+            <span>Účtenky</span>
+            <strong>{pendingReceipts}</strong>
+          </div>
+          <div>
+            <span>Hodiny</span>
+            <strong>{Math.round(approvedHours)}h</strong>
+          </div>
         </section>
+
+        <p className="dashboard-period"><time dateTime={monthStart.slice(0, 7)}>{monthLabel}</time></p>
       </motion.div>
     );
   }
@@ -488,7 +488,7 @@ const DashboardView = () => {
         <div className="nodu-dashboard-panel rounded-[28px] p-5 lg:col-span-3">
           <div className="mb-3 flex items-center justify-between gap-3">
             <h2 className="nodu-dashboard-panel-title">Ke schválení</h2>
-            <button type="button" className="min-h-11 text-xs font-semibold text-[var(--nodu-accent)]" onClick={() => openTab('timelogs')}>Otevřít schvalování</button>
+            <button type="button" className="min-h-11 text-xs font-semibold text-[var(--nodu-accent)]" onClick={() => { setApprovalEventId(null); openTab('timelogs'); }}>Otevřít schvalování</button>
           </div>
           <div className="space-y-1">
             {sharedApprovals.cards(timelogs, inbox.rounds)}

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight, Filter } from 'lucide-react';
 import { addMonths, eachDayOfInterval, endOfMonth, endOfWeek, format, isSameMonth, parseISO, startOfMonth, startOfWeek, subMonths } from 'date-fns';
 import { cs } from 'date-fns/locale';
@@ -6,10 +6,10 @@ import { cs } from 'date-fns/locale';
 export type MobileCrewEventFilter = 'all' | 'open' | 'assigned' | 'pending' | 'full';
 
 const MOBILE_CREW_EVENT_FILTER_OPTIONS = [
-  { id: 'all' as const, label: 'Vse' },
-  { id: 'open' as const, label: 'Volne' },
+  { id: 'all' as const, label: 'Vše' },
+  { id: 'open' as const, label: 'Volné' },
   { id: 'assigned' as const, label: 'Moje akce' },
-  { id: 'pending' as const, label: 'Cekam' },
+  { id: 'pending' as const, label: 'Čekám' },
   { id: 'full' as const, label: 'Obsazeno' },
 ];
 
@@ -20,6 +20,7 @@ type Panel = { kind: 'date'; month: Date } | { kind: 'filters' } | null;
 interface Props {
   date: string;
   crew: boolean;
+  linkAction?: ReactNode;
   crewFilter: MobileCrewEventFilter;
   eventCount: number;
   selectionActive: boolean;
@@ -27,7 +28,7 @@ interface Props {
   onDateChange: (date: string, click: MouseEvent<HTMLButtonElement>) => void;
 }
 
-export default function MobileEventsHeader({ date, crew, crewFilter, eventCount, selectionActive, onCrewFilterChange, onDateChange }: Props) {
+export default function MobileEventsHeader({ date, crew, linkAction, crewFilter, eventCount, selectionActive, onCrewFilterChange, onDateChange }: Props) {
   const todayDateKey = format(new Date(), 'yyyy-MM-dd');
   const dateButton = useRef<HTMLButtonElement>(null);
   const [panel, setPanel] = useState<Panel>(null);
@@ -45,17 +46,18 @@ export default function MobileEventsHeader({ date, crew, crewFilter, eventCount,
 
   return <>
     <div className="nodu-mobile-events-header">
+      <h1 className="nodu-mobile-events-header__title"><img src="/nodu-mark.svg" alt="" />Akce</h1>
       <button
         type="button"
         ref={dateButton}
-        aria-label="Vybrat datum akci"
+        aria-label="Vybrat datum akcí"
         className={`nodu-mobile-events-header__action nodu-mobile-events-header__action--left ${panel?.kind === 'date' ? 'nodu-mobile-events-header__action--active' : ''}`}
         aria-pressed={panel?.kind === 'date'}
         onClick={() => setPanel(panel?.kind === 'date' ? null : { kind: 'date', month: parseISO(date) })}
       >
         <CalendarDays size={18} />
       </button>
-      <h1 className="nodu-mobile-events-header__title">Akce</h1>
+      {linkAction}
       {crew ? <button
         type="button"
         aria-label="Filtrovat akce"
@@ -64,7 +66,7 @@ export default function MobileEventsHeader({ date, crew, crewFilter, eventCount,
         onClick={() => setPanel(panel?.kind === 'filters' ? null : { kind: 'filters' })}
       >
         <Filter size={18} />
-      </button> : <span className="nodu-mobile-events-header__action--right" />}
+      </button> : null}
     </div>
     {panel?.kind === 'date' && (
       <div

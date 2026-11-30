@@ -4,6 +4,7 @@ import {
   deleteTimelogAtomicRpc,
   importApprovedTimelogAtomicRpc,
   saveTimelogAtomicRpc,
+  reviewTimelogCorrectionRpc,
   transitionTimelogStatusesAtomicRpc,
 } from './timelog-mutation-rpc.service';
 
@@ -68,6 +69,23 @@ describe('atomic timelog RPC adapter', () => {
         day_type: 'provoz',
         note: 'směna',
       }],
+    });
+  });
+
+  it('sends a correction against the reviewed version with both meals and the original crew note', async () => {
+    const id = '00000000-0000-4000-8000-000000000001';
+    const entryId = '00000000-0000-4000-8000-000000000003';
+    const report: Timelog = { id: 1, eid: 2, supabaseId: id, eventSupabaseId: '00000000-0000-4000-8000-000000000002',
+      updatedAt: result.updated_at, note: 'Původní poznámka', status: 'pending_coo', km: 12,
+      days: [{ ...day, id: entryId, meals: ['obed', 'vecere'] }] };
+    supabaseMock.rpc.mockResolvedValue({ data: { ...result, id, status: 'pending_crew_confirmation' }, error: null });
+    await reviewTimelogCorrectionRpc(report, 'correct', 'Konec v 15', { ...report,
+      status: 'pending_crew_confirmation', days: [{ ...report.days[0], t: '15:00' }] });
+    expect(supabaseMock.rpc).toHaveBeenCalledWith('review_timelog_correction', {
+      p_id: id, p_expected_updated_at: result.updated_at, p_action: 'correct', p_reason: 'Konec v 15',
+      p_report: expect.objectContaining({ expected_status: 'pending_coo', note: report.note, days: [
+        expect.objectContaining({ id: entryId, time_to: '15:00', note: day.note, meals: ['obed','vecere'] }),
+      ] }),
     });
   });
 

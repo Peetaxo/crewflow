@@ -34,9 +34,9 @@ vi.mock('../../lib/app-config', () => ({ appDataSource: 'local' }));
 vi.mock('../../lib/supabase', () => ({ isSupabaseConfigured: false, supabase: null }));
 import EventEditModal from './EventEditModal';
 
-const Host = ({ initial = fixture, onClose = vi.fn() }: { initial?: Event; onClose?: () => void }) => {
+const Host = ({ initial = fixture, onClose = vi.fn(), mode, role }: { initial?: Event; onClose?: () => void; mode?: 'create' | 'edit'; role?: 'crewhead' | 'coo' }) => {
   const [draft, setDraft] = useState<Event | null>(initial);
-  return <EventEditModal editingEvent={draft} onChange={setDraft} onClose={onClose} />;
+  return <EventEditModal mode={mode} role={role} editingEvent={draft} onChange={setDraft} onClose={onClose} />;
 };
 const openPhases = () => {
   fireEvent.click(screen.getByText('Pokročilé nastavení'));
@@ -44,12 +44,79 @@ const openPhases = () => {
 };
 
 describe('Event form', () => {
-  beforeEach(() => { vi.clearAllMocks(); getEventById.mockReturnValue(null); getEventContactOptions.mockResolvedValue(options); saveEvent.mockImplementation(async (event) => event); });
+  beforeEach(() => { vi.clearAllMocks(); getEventById.mockReturnValue(fixture); getEventContactOptions.mockResolvedValue(options); saveEvent.mockImplementation(async (event) => event); });
+
+  it('validates each step, keeps the plan and directions on back and creates the event only on the last step', async () => {
+    render(<Host mode="create" role="crewhead" initial={{ ...fixture, name: '', contactPerson: '', endDate: '2026-09-24' }} />);
+    const next = () => fireEvent.click(screen.getByRole('button', { name: /Pokračovat na/ }));
+    const back = () => fireEvent.click(screen.getByRole('button', { name: 'Zpět' }));
+    expect(screen.getByRole('heading', { name: 'Zakázka a termín' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Vytvořit akci' })).not.toBeInTheDocument();
+    next();
+    expect(screen.getByRole('alert')).toHaveTextContent('Vyplňte název akce.');
+    fireEvent.change(screen.getByLabelText('Název akce'), { target: { value: 'Fórum' } });
+    next();
+    expect(screen.getByRole('heading', { name: 'Plán směn' })).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Potřebný počet Crew'), { target: { value: '-1' } });
+    next();
+    expect(screen.getByRole('alert')).toHaveTextContent('Počet Crew musí být nezáporné celé číslo.');
+    fireEvent.change(screen.getByLabelText('Potřebný počet Crew'), { target: { value: '4' } });
+    fireEvent.click(screen.getByLabelText('Rozdělit akci na fáze'));
+    fireEvent.click(screen.getByLabelText('Povolit stravné ve výkazech'));
+    fireEvent.change(screen.getByLabelText('Den plánu'), { target: { value: '2026-09-24' } });
+    fireEvent.change(screen.getByLabelText('Fáze dne'), { target: { value: 'pripravy' } });
+    next();
+    expect(screen.getByRole('heading', { name: 'Místo a pokyny' })).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Místo srazu'), { target: { value: 'U haly' } });
+    fireEvent.change(screen.getByLabelText('Popis akce'), { target: { value: 'První řádek\nDruhý řádek' } });
+    next();
+    expect(screen.getByRole('heading', { name: 'Kontakty a schvalování' })).toBeVisible();
+    expect(saveEvent).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Vytvořit akci' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Vyberte nebo doplňte kontaktní osobu.');
+    await within(screen.getByLabelText('Vybrat kontakt')).findByRole('option', { name: 'Anna COO' });
+    fireEvent.change(screen.getByLabelText('Vybrat kontakt'), { target: { value: 'coo' } });
+    fireEvent.click(screen.getByLabelText('Povolit tomuto COO úpravy výkazů'));
+    back();
+    expect(screen.getByLabelText('Popis akce')).toHaveValue('První řádek\nDruhý řádek');
+    back();
+    expect(screen.getByLabelText('Den plánu')).toHaveValue('2026-09-24');
+    expect(screen.getByLabelText('Fáze dne')).toHaveValue('pripravy');
+    next(); next();
+    fireEvent.click(screen.getByRole('button', { name: 'Vytvořit akci' }));
+    await waitFor(() => expect(saveEvent).toHaveBeenCalledOnce());
+    expect(saveEvent).toHaveBeenCalledWith(expect.objectContaining({ name: 'Fórum', needed: 4, mealAllowanceEnabled: true, meetingLocation: 'U haly', description: 'První řádek\nDruhý řádek', allowApproverTimelogEdits: true, contactProfileId: 'coo', phaseSchedules: { pripravy: [expect.objectContaining({ dates: ['2026-09-24'] })] } }));
+  });
+
+  it('clears a CH grant when the designated approver changes and allows revocation of a stored grant', async () => {
+    render(<Host mode="edit" role="crewhead" initial={{ ...fixture, contactProfileId: 'coo', allowApproverTimelogEdits: true }} />);
+    await within(screen.getByLabelText('Vybrat kontakt')).findByRole('option', { name: 'Anna COO' });
+    const grant = screen.getByLabelText('Povolit tomuto COO úpravy výkazů');
+    expect(grant).toBeChecked();
+    fireEvent.click(screen.getByLabelText('Schvaluje také hodiny'));
+    expect(grant).not.toBeChecked();
+    expect(grant).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Schvalovatel hodin'), { target: { value: 'coo' } });
+    expect(grant).toBeEnabled();
+    expect(grant).not.toBeChecked();
+    fireEvent.click(grant);
+    fireEvent.click(grant);
+    fireEvent.click(screen.getByRole('button', { name: 'Uložit akci' }));
+    await waitFor(() => expect(saveEvent).toHaveBeenCalledWith(expect.objectContaining({ allowApproverTimelogEdits: false, timelogApproverProfileId: 'coo' })));
+  });
+
+  it('keeps a stored CH grant on unrelated edits by the COO', async () => {
+    render(<Host mode="edit" role="coo" initial={{ ...fixture, contactProfileId: 'coo', allowApproverTimelogEdits: true }} />);
+    expect(screen.queryByLabelText('Povolit tomuto COO úpravy výkazů')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Název akce'), { target: { value: 'Nový název' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Uložit akci' }));
+    await waitFor(() => expect(saveEvent).toHaveBeenCalledWith(expect.objectContaining({ name: 'Nový název', allowApproverTimelogEdits: true })));
+  });
 
   it('uses a named dialog, visible required contact and optional fields without dresscode or an empty map', async () => {
     render(<Host />);
-    expect(screen.getByRole('dialog', { name: 'Nová akce' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Vytvořit akci' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Upravit akci' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Uložit akci' })).toBeInTheDocument();
     expect(screen.getByLabelText('Kontaktní osoba')).toBeRequired();
     expect(screen.getByLabelText('Popis akce')).toBeVisible();
     expect(screen.getByLabelText('Místo srazu')).toBeVisible();
@@ -97,14 +164,14 @@ describe('Event form', () => {
     fireEvent.click(screen.getByLabelText('Rozdělit akci na fáze'));
     const restored = within(screen.getByRole('group', { name: 'čtvrtek 24. 9. 2026' }));
     expect(restored.getByLabelText('Od')).toHaveValue('22:00');
-    fireEvent.click(screen.getByRole('button', { name: 'Vytvořit akci' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Uložit akci' }));
     await waitFor(() => expect(saveEvent).toHaveBeenCalledWith(expect.objectContaining({ phaseSchedules: { instal: [expect.objectContaining({ dates: ['2026-09-24'], from: '22:00', to: '02:00' })] } })));
   });
 
   it('requires confirmation before discarding saved dates outside the reduced range', async () => {
     render(<Host initial={{ ...fixture, endDate: '2026-09-25', showDayTypes: true, phaseSchedules: { instal: [{ id: 'saved', dates: ['2026-09-25'], from: '', to: '' }] } }} />);
     fireEvent.change(screen.getByLabelText('Datum konce'), { target: { value: '2026-09-24' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Vytvořit akci' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Uložit akci' }));
     expect(screen.getByRole('alertdialog')).toHaveTextContent('25. 9. 2026');
     fireEvent.click(screen.getByRole('button', { name: 'Pokračovat v úpravách' }));
     expect(saveEvent).not.toHaveBeenCalled();
@@ -125,7 +192,7 @@ describe('Event form', () => {
     fireEvent.click(screen.getByLabelText('Schvaluje také hodiny'));
     fireEvent.click(screen.getByLabelText('Schvaluje také hodiny'));
     expect(screen.getByLabelText('Schvalovatel hodin')).toHaveValue('coo');
-    fireEvent.click(screen.getByRole('button', { name: 'Vytvořit akci' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Uložit akci' }));
     await waitFor(() => expect(saveEvent).toHaveBeenCalledWith(expect.objectContaining({ contactProfileId: 'offline', contactPerson: 'Petr bez účtu', contactPhone: '456', timelogApproverProfileId: 'coo', contactApprovesHours: false })));
   });
 
@@ -136,17 +203,17 @@ describe('Event form', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Zkusit znovu' }));
     await within(screen.getByLabelText('Vybrat kontakt')).findByRole('option', { name: 'Anna COO' });
     fireEvent.change(screen.getByLabelText('Kontaktní osoba'), { target: { value: 'Ručně zadaný kontakt' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Vytvořit akci' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Uložit akci' }));
     await waitFor(() => expect(saveEvent).toHaveBeenCalledWith(expect.objectContaining({ contactProfileId: null, contactPerson: 'Ručně zadaný kontakt' })));
   });
 
   it('validates required contact and same-day end before persistence', async () => {
     render(<Host initial={{ ...fixture, contactPerson: '', endTime: '07:00' }} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Vytvořit akci' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Uložit akci' }));
     expect(screen.getByRole('alert')).toHaveTextContent('Konec akce musí být později než začátek.');
     expect(saveEvent).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText('Konec'), { target: { value: '09:00' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Vytvořit akci' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Uložit akci' }));
     expect(screen.getByRole('alert')).toHaveTextContent('Vyberte nebo doplňte kontaktní osobu.');
     await within(screen.getByLabelText('Vybrat kontakt')).findByRole('option', { name: 'Anna COO' });
   });
@@ -178,7 +245,7 @@ describe('Event form', () => {
     render(<Host initial={{ ...fixture, scheduleVersion: undefined, showDayTypes: true, phaseSchedules: {}, dayTypes: { '2026-09-23': 'pripravy' } }} />);
     const day = within(screen.getByRole('group', { name: 'středa 23. 9. 2026' }));
     expect(day.getByRole('combobox')).toHaveValue('pripravy');
-    fireEvent.click(screen.getByRole('button', { name: 'Vytvořit akci' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Uložit akci' }));
     await waitFor(() => expect(saveEvent).toHaveBeenCalledWith(expect.objectContaining({ scheduleVersion: 2, phaseSchedules: { pripravy: [expect.objectContaining({ dates: ['2026-09-23'] })] } })));
   });
 
@@ -190,7 +257,7 @@ describe('Event form', () => {
     rendered.rerender(<EventEditModal editingEvent={{ ...fixture, showDayTypes: true, endDate: '2026-09-24', phaseSchedules: { provoz: [{ id: 'external', dates: ['2026-09-23'], from: '12:00', to: '14:00' }] } }} onChange={onChange} onClose={vi.fn()} />);
     expect(day.getByRole('combobox')).toHaveValue('instal');
     expect(within(screen.getByRole('group', { name: 'čtvrtek 24. 9. 2026' })).getByRole('combobox')).toHaveValue('');
-    fireEvent.click(screen.getByRole('button', { name: 'Vytvořit akci' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Uložit akci' }));
     await waitFor(() => expect(saveEvent).toHaveBeenCalledWith(expect.objectContaining({ phaseSchedules: { instal: [expect.objectContaining({ dates: ['2026-09-23'], from: '', to: '' })] } })));
   });
 
@@ -210,7 +277,7 @@ describe('Event form', () => {
   it('persists only active dates after explicit trim confirmation', async () => {
     render(<Host initial={{ ...fixture, endDate: '2026-09-24', showDayTypes: true, phaseSchedules: { instal: [{ id: 'one', dates: ['2026-09-23'], from: '', to: '' }], provoz: [{ id: 'two', dates: ['2026-09-24'], from: '', to: '' }] } }} />);
     fireEvent.click(screen.getByLabelText('Více dní'));
-    fireEvent.click(screen.getByRole('button', { name: 'Vytvořit akci' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Uložit akci' }));
     expect(saveEvent).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Uložit bez těchto dnů' }));
     await waitFor(() => expect(saveEvent).toHaveBeenCalledWith(expect.objectContaining({ phaseSchedules: { instal: [expect.objectContaining({ id: 'one', dates: ['2026-09-23'] })] } })));
@@ -220,7 +287,7 @@ describe('Event form', () => {
     render(<Host initial={{ ...fixture, endDate: '2026-09-24', showDayTypes: true, phaseSchedules: { instal: [{ id: 'saved', dates: ['2026-09-24'], from: '', to: '' }] } }} />);
     fireEvent.click(screen.getByLabelText('Více dní'));
     fireEvent.click(screen.getByLabelText('Rozdělit akci na fáze'));
-    fireEvent.click(screen.getByRole('button', { name: 'Vytvořit akci' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Uložit akci' }));
     expect(saveEvent).not.toHaveBeenCalled();
     expect(screen.getByRole('alertdialog')).toHaveTextContent('24. 9. 2026');
     fireEvent.click(screen.getByRole('button', { name: 'Uložit bez těchto dnů' }));
@@ -255,7 +322,7 @@ describe('Event form', () => {
     act(() => name.focus());
     fireEvent.keyDown(name, { key: 'Escape' });
     fireEvent.click(screen.getByRole('button', { name: 'Pokračovat v úpravách' }));
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Nová akce' })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Upravit akci' })).toHaveFocus());
   });
 
   it.each([false, true])('returns focus after closing the main dialog, with removed opener: %s', async (removeOpener) => {

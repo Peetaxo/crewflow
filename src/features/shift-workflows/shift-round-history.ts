@@ -10,7 +10,7 @@ export interface ShiftRoundAction {
 const labels: Record<string, string> = {
   submitted: 'Odesláno', resubmitted: 'Znovu odesláno', handoff: 'Předáno COO', approve: 'Schváleno',
   return: 'Vráceno', return_to_crew: 'Vráceno crew', return_to_ch: 'Vráceno CrewHead',
-  correct: 'Opraveno CrewHead', confirm: 'Potvrzeno crew',
+  correct: 'Opraveno produkcí', dispute: 'Rozporováno crew', confirm: 'Potvrzeno crew',
 };
 const schema = z.array(z.object({ id: canonicalUuid, round_id: canonicalUuid, action: z.string().min(1),
   note: z.string(), event_id: canonicalUuid.nullable(), created_at: shiftWorkflowTimestamp }).strict());

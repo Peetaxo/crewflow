@@ -35,7 +35,7 @@ it('shares event detail reads across occurrences and date changes and refreshes 
   expect(read.mock.calls.length).toBeLessThanOrEqual(1);
 
   read.mockClear();
-  fireEvent.click(screen.getByLabelText('Vybrat datum akci'));
+  fireEvent.click(screen.getByLabelText('Vybrat datum akcí'));
   fireEvent.click(screen.getByLabelText('Zobrazit akce od 13. května 2026'));
   expect(screen.getAllByRole('heading', { name: 'Akce 1' })).toHaveLength(2);
   expect(read).not.toHaveBeenCalled();

@@ -26,7 +26,7 @@ function held<T>() {
 describe('mobile workflow selection in the actual events overview', () => {
   const clients: QueryClient[] = [];
   let context: typeof mockAppContext;
-  let presentation = workflowEvents;
+  let presentation: Event[] = workflowEvents;
   let crewName = 'Zachycený Petr';
   beforeEach(() => {
     vi.resetModules(); vi.clearAllMocks();
@@ -49,7 +49,8 @@ describe('mobile workflow selection in the actual events overview', () => {
     });
     vi.doMock('../features/timelogs/services/timelogs.service', () => ({ fetchTimelogsSnapshot: workflowBoundary.reports }));
     vi.doMock('../features/invoices/services/invoices.service', () => ({ fetchInvoicesSnapshot: workflowBoundary.invoices }));
-    vi.doMock('./EventDetailView', () => ({ default: () => null }));
+    vi.doMock('./EventDetailView', () => ({ default: ({ occurrenceDate }: { occurrenceDate?: string }) =>
+      <output data-testid="detail-occurrence">{occurrenceDate}</output> }));
     vi.doMock('../components/modals/EventEditModal', () => ({ default: () => null }));
   });
   afterEach(() => { clients.splice(0).forEach((client) => client.clear()); vi.useRealTimers(); vi.restoreAllMocks(); });
@@ -94,22 +95,49 @@ describe('mobile workflow selection in the actual events overview', () => {
     });
   }
 
+  it('groups compact cards by local date and orders each day by the planned shift', async () => {
+    presentation = [
+      { ...workflowEvents[0], name: 'A večer', startTime: '17:00', endTime: '23:00' },
+      { ...workflowEvents[1], name: 'Z ráno', scheduleVersion: 2, showDayTypes: true,
+        phaseSchedules: { instal: [{ id: 'instal-12', dates: ['2026-05-12'], from: '8:30', to: '15:45' }] } },
+    ];
+    await setup();
+    const group = screen.getByRole('region', { name: /úterý 12. května/i });
+    expect(within(group).getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Z ráno', 'A večer']);
+    expect(within(group).getByText('8:30')).toBeVisible();
+    expect(within(group).getByText('15:45')).toBeVisible();
+    expect(within(group).getByText('2 akce')).toBeVisible();
+  });
+
+  it('retains a dashboard occurrence after consuming its date and loading the event', async () => {
+    context.selectedEventId = workflowId(22);
+    context.eventListDate = '2026-05-14';
+    context.setEventListDate = vi.fn((date) => { context.eventListDate = date; });
+    presentation = undefined;
+    const { tree, rerender } = await setup();
+    expect(context.setEventListDate).toHaveBeenCalledWith(null);
+    expect(context.setSelectedEventId).not.toHaveBeenCalledWith(null);
+    presentation = workflowEvents;
+    rerender(tree());
+    await waitFor(() => expect(screen.getByTestId('detail-occurrence')).toHaveTextContent('2026-05-14'));
+  });
+
   it.each(['crewhead', 'coo'])('keeps ordinary toolbar presentation while selecting as %s', async (role) => {
     const read = held<typeof workflowEvents>(); workflowBoundary.events.mockReturnValue(read.promise);
     await setup(role);
     const title = screen.getByRole('heading', { name: 'Akce' });
     const toolbar = title.closest<HTMLElement>('.nodu-mobile-events-toolbar')!;
     const space = toolbar.parentElement!;
-    const dateButton = screen.getByRole('button', { name: 'Vybrat datum akci' });
-    const allFilter = screen.getByRole('button', { name: 'Vse' });
+    const dateButton = screen.getByRole('button', { name: 'Vybrat datum akcí' });
+    const allFilter = screen.getByRole('button', { name: 'Vše' });
     const normalToolbarClass = toolbar.className, normalSpaceClass = space.className, before = cards();
     const normalDateButtonClass = dateButton.className, normalAllFilterClass = allFilter.className;
     const assertNormalToolbar = () => {
       const currentTitle = screen.getByRole('heading', { name: 'Akce' });
       const currentToolbar = currentTitle.closest<HTMLElement>('.nodu-mobile-events-toolbar')!;
       const currentSpace = currentToolbar.parentElement!;
-      const currentDateButton = screen.getByRole('button', { name: 'Vybrat datum akci' });
-      const currentAllFilter = screen.getByRole('button', { name: 'Vse' });
+      const currentDateButton = screen.getByRole('button', { name: 'Vybrat datum akcí' });
+      const currentAllFilter = screen.getByRole('button', { name: 'Vše' });
       expect(currentTitle).toBe(title);
       expect(currentToolbar).toBe(toolbar);
       expect(currentSpace).toBe(space);
@@ -164,7 +192,7 @@ describe('mobile workflow selection in the actual events overview', () => {
     frame.scrollTop = entryScroll;
     const before = cards(); const first = before[0]; const normalOffset = first.getBoundingClientRect().top;
     const toolbar = screen.getByRole('heading', { name: 'Akce' }).closest<HTMLElement>('.nodu-mobile-events-toolbar')!;
-    const controls = [screen.getByRole('heading', { name: 'Akce' }), screen.getByRole('button', { name: 'Vybrat datum akci' }), screen.getByRole('button', { name: 'Vse' })];
+    const controls = [screen.getByRole('heading', { name: 'Akce' }), screen.getByRole('button', { name: 'Vybrat datum akcí' }), screen.getByRole('button', { name: 'Vše' })];
     const controlRects = () => controls.map((element) => {
       const { top, bottom, left, right, width, height } = element.getBoundingClientRect();
       return { top, bottom, left, right, width, height };
@@ -188,10 +216,10 @@ describe('mobile workflow selection in the actual events overview', () => {
     expect(first.getBoundingClientRect().top).toBeGreaterThanOrEqual(toolbar.getBoundingClientRect().bottom);
     expect(within(first).getByRole('heading').getBoundingClientRect().top).toBeGreaterThanOrEqual(toolbar.getBoundingClientRect().bottom);
     expect(within(first).getByText('JOB').getBoundingClientRect().top).toBeGreaterThanOrEqual(toolbar.getBoundingClientRect().bottom);
-    within(first).getAllByText(/12\. 5\. 2026/).forEach((date) => expect(date.getBoundingClientRect().top).toBeGreaterThanOrEqual(toolbar.getBoundingClientRect().bottom));
+    expect(within(first).getByLabelText('Čas směny').getBoundingClientRect().top).toBeGreaterThanOrEqual(toolbar.getBoundingClientRect().bottom);
     expect(first.dataset.workflowOccurrence).toContain(selectedDate); expect(document.querySelector('[data-workflow-start-date]')).toHaveAttribute('data-workflow-start-date', '2026-05-12');
     expect(screen.getByRole('searchbox')).not.toHaveFocus();
-    expect(screen.getByRole('searchbox')).toHaveValue(''); expect(screen.getByRole('button', { name: 'Vse' })).toHaveClass('text-[color:var(--nodu-accent)]');
+    expect(screen.getByRole('searchbox')).toHaveValue(''); expect(screen.getByRole('button', { name: 'Vše' })).toHaveClass('text-[color:var(--nodu-accent)]');
     const entryOffset = first.getBoundingClientRect().top; fireEvent.click(before[0]); fireEvent.click(before[1]);
     await act(async () => read.resolve(workflowEvents)); await waitFor(() => expect(screen.getByRole('button', { name: 'Pokračovat' })).toBeEnabled());
     assertFlowHeader();
@@ -225,7 +253,7 @@ describe('mobile workflow selection in the actual events overview', () => {
     vi.setSystemTime(new Date('2026-05-20T12:00:00'));
     const read = held<typeof workflowEvents>(); workflowBoundary.events.mockReturnValue(read.promise);
     const { rerender, tree } = await setup(role);
-    fireEvent.click(screen.getByRole('button', { name: 'Vybrat datum akci' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Vybrat datum akcí' }));
     fireEvent.click(screen.getByRole('button', { name: 'Zobrazit akce od 12. května 2026' }));
     expect(mockAppContext.setEventsCalendarDate).toHaveBeenCalledWith('2026-05-12'); mockAppContext.setEventsCalendarDate.mockClear();
     measureOverview();
@@ -241,7 +269,7 @@ describe('mobile workflow selection in the actual events overview', () => {
     expect(screen.queryByText('Načítání propojení…')).not.toBeInTheDocument(); expect(screen.queryByText('Vyberte alespoň dvě směny.')).not.toBeInTheDocument();
     expect(document.querySelector('input[type="date"]')).toBeNull();
     const search = screen.getByRole('searchbox', { name: 'Hledat směnu nebo jobnumber' }); expect(search).not.toHaveFocus();
-    expect(screen.getByRole('button', { name: 'Vse' }).compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Vše' }).compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Nova akce' })).not.toBeInTheDocument();
     fireEvent.click(before[0]); fireEvent.click(before[1]); expect(screen.getByText('Vybráno: 2')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Pokračovat' })).toBeDisabled();
@@ -266,10 +294,10 @@ describe('mobile workflow selection in the actual events overview', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Pokračovat' })); expect(screen.getByRole('dialog')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Zpět k výběru' })); sameCards(before); expect(frame.scrollTop).toBe(91);
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'OLD' } }); expect(cards()).toHaveLength(1); expect(screen.getByText('Starší přípravy')).toBeInTheDocument(); expect(screen.getByText('Vybráno: 2')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Nadchazejici' })); expect(cards()).toHaveLength(0);
-    fireEvent.click(screen.getByRole('button', { name: 'Vse' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Nadcházející' })); expect(cards()).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Vše' }));
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } }); expect(cards()).toHaveLength(4); expect(frame.scrollTop).toBe(91);
-    fireEvent.click(screen.getByRole('button', { name: 'Vybrat datum akci' })); fireEvent.click(screen.getByRole('button', { name: 'Zobrazit akce od 14. května 2026' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Vybrat datum akcí' })); fireEvent.click(screen.getByRole('button', { name: 'Zobrazit akce od 14. května 2026' }));
     expect(cards()).toHaveLength(1); expect(cards()[0]).toBeChecked(); expect(screen.getByText('Vybráno: 2')).toBeInTheDocument();
     expect(mockAppContext.setEventsCalendarDate).not.toHaveBeenCalled(); expect(mockAppContext.setEventsFilter).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Zrušit' })); expect(screen.queryByRole('searchbox')).not.toBeInTheDocument(); expect(cards()).toHaveLength(4); expect(frame.scrollTop).toBe(91); expect(workflowBoundary.save).not.toHaveBeenCalled();
@@ -296,7 +324,7 @@ describe('mobile workflow selection in the actual events overview', () => {
     const preparations = before.find((card) => card.dataset.workflowOccurrence?.startsWith(`${workflowId(21)}|`))!;
     fireEvent.keyDown(preparations, { key: 'Enter' }); expect(screen.getByText('Vybráno: 2')).toBeInTheDocument();
     fireEvent.keyDown(preparations, { key: ' ' }); expect(screen.getByText('Vybráno: 1')).toBeInTheDocument();
-    expect(screen.queryByTitle('Smazat akci')).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: 'Kopirovat akci na jiny den' })).not.toBeInTheDocument(); expect(mockAppContext.setSelectedEventId).not.toHaveBeenCalled();
+    expect(screen.queryByTitle('Smazat akci')).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: 'Kopírovat akci na jiný den' })).not.toBeInTheDocument(); expect(mockAppContext.setSelectedEventId).not.toHaveBeenCalled();
   });
   it('expands seven-day history through empty weeks from an upward gesture at the entry boundary', async () => {
     await setup(); const before = cards(); const frame = screen.getByTestId('frame');
@@ -311,7 +339,7 @@ describe('mobile workflow selection in the actual events overview', () => {
   });
   it('keeps all older history reachable from an empty entry date without a scrollTop decrease', async () => {
     await setup(); const frame = screen.getByTestId('frame');
-    fireEvent.click(screen.getByRole('button', { name: 'Vybrat datum akci' })); fireEvent.click(screen.getByRole('button', { name: 'Zobrazit akce od 30. května 2026' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Vybrat datum akcí' })); fireEvent.click(screen.getByRole('button', { name: 'Zobrazit akce od 30. května 2026' }));
     expect(cards()).toHaveLength(0); fireEvent.click(screen.getByRole('button', { name: 'Propojit směny' })); expect(cards()).toHaveLength(0);
     for (const date of ['2026-05-23', '2026-05-16', '2026-05-09', '2026-05-02', '2026-04-25', '2026-04-18']) {
       expect(frame.scrollTop).toBe(0); fireEvent.wheel(frame, { deltaY: -20 });
@@ -413,6 +441,8 @@ const mockAppContext = {
   setEventsFilter: vi.fn(),
   eventsCalendarDate: '2026-04-20',
   setEventsCalendarDate: vi.fn(),
+  eventListDate: null as string | null,
+  setEventListDate: vi.fn(),
 };
 
 const events = [
@@ -661,7 +691,7 @@ describe('EventsView', () => {
     );
 
     expect(screen.getByRole('heading', { name: 'Akce' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Vybrat datum akci' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Vybrat datum akcí' })).toBeInTheDocument();
     if (role === 'crew') expect(screen.getByRole('button', { name: 'Filtrovat akce' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Seznam' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Kalendar' })).not.toBeInTheDocument();
@@ -932,10 +962,10 @@ describe('EventsView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Filtrovat akce' }));
     const filterPanel = document.querySelector('.nodu-mobile-events-filter-panel');
     expect(filterPanel).not.toBeNull();
-    expect(within(filterPanel as HTMLElement).getByRole('button', { name: 'Vse' })).toBeInTheDocument();
-    expect(within(filterPanel as HTMLElement).getByRole('button', { name: 'Volne' })).toBeInTheDocument();
+    expect(within(filterPanel as HTMLElement).getByRole('button', { name: 'Vše' })).toBeInTheDocument();
+    expect(within(filterPanel as HTMLElement).getByRole('button', { name: 'Volné' })).toBeInTheDocument();
     expect(within(filterPanel as HTMLElement).getByRole('button', { name: 'Moje akce' })).toBeInTheDocument();
-    expect(within(filterPanel as HTMLElement).getByRole('button', { name: 'Cekam' })).toBeInTheDocument();
+    expect(within(filterPanel as HTMLElement).getByRole('button', { name: 'Čekám' })).toBeInTheDocument();
     expect(within(filterPanel as HTMLElement).getByRole('button', { name: 'Obsazeno' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Moje akce' }));
@@ -995,7 +1025,7 @@ describe('EventsView', () => {
       expect(screen.queryByText('Skoncena akce')).not.toBeInTheDocument();
       expect(screen.getAllByText('Probihajici akce')).toHaveLength(2);
       expect(screen.getByText('Budouci akce')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Vybrat datum akci' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Vybrat datum akcí' })).toBeInTheDocument();
     },
   );
 
@@ -1112,7 +1142,7 @@ describe('EventsView', () => {
     expect(screen.getByText('Akce pred vyberem')).toBeInTheDocument();
 
     useEventsQuery.mockClear();
-    fireEvent.click(screen.getByRole('button', { name: 'Vybrat datum akci' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Vybrat datum akcí' }));
     fireEvent.click(screen.getByRole('button', { name: 'Dalsi mesic vyberu akci' }));
     expect(screen.getByText('září 2026')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Predchozi mesic vyberu akci' }));
@@ -1124,7 +1154,7 @@ describe('EventsView', () => {
     expect(screen.getByText('Akce po vyberu')).toBeInTheDocument();
     expect(setEventsCalendarDate).toHaveBeenCalledWith('2026-08-05');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Vybrat datum akci' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Vybrat datum akcí' }));
     fireEvent.click(screen.getByRole('button', { name: 'Dnes a dál' }));
     expect(screen.queryByText('Akce pred dneskem')).not.toBeInTheDocument();
     expect(screen.getByText('Akce pred vyberem')).toBeInTheDocument();
@@ -1135,7 +1165,7 @@ describe('EventsView', () => {
     await renderMobileDateFeed();
     const tap = { detail: 1, clientX: 125, clientY: 314 };
     const chooseDay = () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Vybrat datum akci' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Vybrat datum akcí' }));
       fireEvent.click(screen.getByRole('button', { name: 'Zobrazit akce od 5. srpna 2026' }), tap);
     };
     chooseDay();
@@ -1157,7 +1187,7 @@ describe('EventsView', () => {
   it('protects a second touch that starts as the date picker closes and ends later', async () => {
     await renderMobileDateFeed();
     const tap = { detail: 1, clientX: 125, clientY: 314 };
-    fireEvent.click(screen.getByRole('button', { name: 'Vybrat datum akci' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Vybrat datum akcí' }));
     fireEvent.click(screen.getByRole('button', { name: 'Dnes a dál' }), tap);
     const card = screen.getByText('Akce pred vyberem');
     vi.advanceTimersByTime(300);
@@ -1170,7 +1200,7 @@ describe('EventsView', () => {
 
   it('returns keyboard focus to the calendar trigger after choosing a day', async () => {
     await renderMobileDateFeed();
-    const trigger = screen.getByRole('button', { name: 'Vybrat datum akci' });
+    const trigger = screen.getByRole('button', { name: 'Vybrat datum akcí' });
     fireEvent.click(trigger);
     const selectedDay = screen.getByRole('button', { name: 'Zobrazit akce od 11. srpna 2026' });
     expect(selectedDay).toHaveAttribute('aria-pressed', 'true');
@@ -1462,7 +1492,7 @@ describe('EventsView', () => {
       </QueryClientProvider>,
     );
 
-    expect(screen.getByRole('button', { name: 'Kopirovat akci na jiny den' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Kopírovat akci na jiný den' })).toBeInTheDocument();
     expect(screen.queryByText(/Obsadit crew/)).not.toBeInTheDocument();
   });
 
@@ -1648,7 +1678,7 @@ describe('EventsView', () => {
       </QueryClientProvider>,
     );
 
-    const approvedHint = 'Chceš zobrazit i starší akce? Klepni na ikonu kalendáře vlevo nahoře a vyber datum, od kterého je chceš vidět.';
+    const approvedHint = 'Chceš zobrazit i starší akce? Klepni na ikonu kalendáře nahoře a vyber datum, od kterého je chceš vidět.';
     const existingMobileHelper = 'Nove moznosti se tu objevi automaticky.';
     const existingDesktopHelper = 'Zkuste prepnout filtr nebo vytvorit novou akci.';
 
@@ -1660,7 +1690,7 @@ describe('EventsView', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Moje akce' }));
       expect(screen.getByText(approvedHint)).toBeInTheDocument();
 
-      fireEvent.click(screen.getByRole('button', { name: 'Vybrat datum akci' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Vybrat datum akcí' }));
       expect(document.querySelector('.nodu-mobile-events-date-panel')).toBeInTheDocument();
     } else {
       expect(screen.queryByText(approvedHint)).not.toBeInTheDocument();
@@ -1774,7 +1804,7 @@ describe('EventsView', () => {
       </QueryClientProvider>,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Kopirovat akci na jiny den' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Kopírovat akci na jiný den' }));
 
     expect(screen.getByText('Kopie akce 99 2026-04-21')).toBeInTheDocument();
     expect(mockAppContext.setSelectedEventId).not.toHaveBeenCalled();
@@ -1825,7 +1855,7 @@ describe('EventsView', () => {
       </QueryClientProvider>,
     );
 
-    expect(screen.getByText('Casy schvalene')).toBeInTheDocument();
+    expect(screen.getByText('Časy schválené')).toBeInTheDocument();
   });
 
   it('shows timelog approval status on assigned crew names', async () => {
@@ -1877,12 +1907,12 @@ describe('EventsView', () => {
     );
 
     const marekChip = screen.getAllByRole('button', { name: /Marek Rebroš/ })
-      .find((button) => button.getAttribute('title')?.includes('Ceka COO'));
+      .find((button) => button.getAttribute('title')?.includes('Čeká na COO'));
     const jaroslavChip = screen.getAllByRole('button', { name: /Jaroslav Macháč/ })
-      .find((button) => button.getAttribute('title')?.includes('Casy schvalene'));
+      .find((button) => button.getAttribute('title')?.includes('Časy schválené'));
 
-    expect(marekChip).toHaveAttribute('title', 'Casy: Ceka COO');
-    expect(jaroslavChip).toHaveAttribute('title', 'Casy: Casy schvalene');
+    expect(marekChip).toHaveAttribute('title', 'Casy: Čeká na COO');
+    expect(jaroslavChip).toHaveAttribute('title', 'Casy: Časy schválené');
     expect(screen.queryAllByLabelText(/Stav schvalovani:/)).toHaveLength(0);
   });
 
@@ -2287,9 +2317,9 @@ describe('EventsView', () => {
     expect(screen.getByText('Dnesni akce')).toBeInTheDocument();
     expect(screen.getByText('Zarijova akce')).toBeInTheDocument();
     expect(screen.queryByText('Stara cervencova akce')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Nadchazejici' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Uplynule' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Vse' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Nadcházející' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Uplynulé' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Vše' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Predchozi mesic' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Dalsi mesic' })).not.toBeInTheDocument();
     expect(screen.queryByText('cervenec 2026')).not.toBeInTheDocument();

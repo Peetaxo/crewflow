@@ -236,7 +236,9 @@ describe('frozen local rounds and approval lifecycle', () => {
     f.store.executeBatch(crew, f.draft('submit'));
     const correction = f.transition('correct');
     correction.corrections![0].km = 42;
-    correction.corrections![0].days[0].note = 'corrected day';
+    const rewritesCrewNote = structuredClone(correction);
+    rewritesCrewNote.corrections![0].days[0].note = 'corrected day';
+    expect(() => f.store.executeBatch(ch, rewritesCrewNote)).toThrow('Původní poznámky crew');
     correction.corrections![0].days[0].meals = ['vecere'];
     correction.corrections![0].days[0].meal = 'vecere';
     const result = parseShiftBatchResult(f.store.executeBatch(ch, correction), correction);

@@ -34,7 +34,7 @@ export const LegacyTimelogEditModal = () => {
     return () => { currentEditorRef.current = null; };
   }, [editingTimelog]);
 
-  if (isMobile) {
+  if (isMobile || role !== 'crew' || ['pending_crew_confirmation'].includes(editingTimelog?.status ?? '')) {
     return <MobileTimelogEditModal />;
   }
 
@@ -49,7 +49,6 @@ export const LegacyTimelogEditModal = () => {
   const totalHours = calculateTotalHours(editingTimelog.days);
   const mealAllowanceEnabled = Boolean(event.mealAllowanceEnabled);
   const totalMealAllowance = calculateMealAllowance(editingTimelog.days, { enabled: mealAllowanceEnabled });
-  const isCrewHeadCorrection = role === 'crewhead' && editingTimelog.status === 'pending_ch';
   const isCrewWorkflow = role === 'crew';
   const canSubmitCurrentTimelog = isCrewWorkflow && canSubmitTimelog(editingTimelog, role);
   const changeSummary = buildTimelogChangeSummary(editingTimelog);
@@ -57,7 +56,6 @@ export const LegacyTimelogEditModal = () => {
   const showReturnedNotice = editingTimelog.status === 'rejected';
   const correctionNote = editingTimelog.reviewNote?.trim() || '';
   const returnedNote = editingTimelog.reviewNote?.trim() || '';
-  const saveButtonLabel = isCrewHeadCorrection ? 'Odeslat k potvrzení Crew' : 'Uložit změny';
   const submitButtonLabel = editingTimelog.status === 'pending_crew_confirmation'
     ? 'Potvrdit a odeslat'
     : editingTimelog.status === 'rejected'
@@ -393,28 +391,15 @@ export const LegacyTimelogEditModal = () => {
               </div>
             </div>
 
-            {isCrewHeadCorrection && (
-              <div className="rounded-2xl border border-[color:rgb(var(--nodu-text-rgb)/0.08)] bg-[color:rgb(var(--nodu-text-rgb)/0.03)] p-3">
-                <div className="mb-1 text-[10px] font-bold uppercase tracking-[0.22em] text-[color:var(--nodu-text-soft)]">
-                  Poznámka Crew
-                </div>
-                <p className="text-sm font-semibold text-[color:var(--nodu-text)]">
-                  {editingTimelog.note.trim() || 'Crew nepřidala poznámku.'}
-                </p>
-              </div>
-            )}
-
             <div>
               <label className="mb-1 block text-[10px] uppercase tracking-[0.22em] text-[color:var(--nodu-text-soft)]">
-                {isCrewHeadCorrection ? 'Poznámka pro Crew' : 'Poznámka'}
+                Poznámka
               </label>
               <Textarea
-                value={isCrewHeadCorrection ? editingTimelog.reviewNote ?? '' : editingTimelog.note}
-                onChange={(e) => setEditingTimelog(isCrewHeadCorrection
-                  ? { ...editingTimelog, reviewNote: e.target.value }
-                  : { ...editingTimelog, note: e.target.value })}
+                value={editingTimelog.note}
+                onChange={(e) => setEditingTimelog({ ...editingTimelog, note: e.target.value })}
                 className="h-20 resize-none"
-                placeholder={isCrewHeadCorrection ? 'Doplňte komentář k úpravě pro člena Crew...' : 'Doplňte detaily...'}
+                placeholder="Doplňte detaily..."
               />
             </div>
           </div>
@@ -431,9 +416,7 @@ export const LegacyTimelogEditModal = () => {
             <Button
               onClick={async () => {
                 try {
-                  await saveTimelog(isCrewHeadCorrection
-                    ? { ...editingTimelog, status: 'pending_crew_confirmation' }
-                    : editingTimelog);
+                  await saveTimelog(editingTimelog);
                   setEditingTimelog(null);
                 } catch (error) {
                   const message = error instanceof Error ? error.message : 'Nepodařilo se uložit výkaz.';
@@ -443,7 +426,7 @@ export const LegacyTimelogEditModal = () => {
               }}
               className="flex-1"
             >
-              {saveButtonLabel}
+              Uložit změny
             </Button>
             {canSubmitCurrentTimelog && (
               <Button

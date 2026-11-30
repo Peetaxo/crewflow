@@ -67,7 +67,7 @@ describe('event owner with real query publication', () => {
     const { client, key } = setup(false, true); fireEvent.click(screen.getByRole('button', { name: 'Propojit směny' }));
     await screen.findByRole('searchbox'); const card = screen.getByRole('checkbox', { name: /Přípravy · JOB/ });
     expect(within(card).getByText('Zachycený Petr').tagName).toBe('SPAN'); expect(within(card).queryByRole('button')).not.toBeInTheDocument();
-    expect(within(card).queryByText('Jiná směna')).not.toBeInTheDocument(); expect(within(card).getByText('Casy nezadane')).toBeInTheDocument();
+    expect(within(card).queryByText('Jiná směna')).not.toBeInTheDocument(); expect(within(card).getByText('Časy nezadané')).toBeInTheDocument();
     expect(card).toHaveAttribute('aria-disabled', 'false'); expect(within(card).queryByText(/10:00 - 18:00/)).not.toBeInTheDocument();
     crewName = 'Živá Jana'; await act(async () => { client.setQueryData(key, snapshot(false)); });
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Přípravy' } });
@@ -79,13 +79,13 @@ describe('event owner with real query publication', () => {
     crewName = 'Obnovená Zuzana'; boundary.events.mockRejectedValueOnce(new Error('offline'));
     boundary.reports.mockResolvedValue([{ ...projectedReport, status: 'pending_ch', days: [{ d: '2026-10-09', f: '08:00', t: '16:00', type: 'instal' }] }]);
     fireEvent.click(screen.getByRole('button', { name: 'Obnovit data a ponechat výběr' })); await screen.findByText(/nepodařilo bezpečně ověřit/);
-    expect(within(card).getByText('Zachycený Petr')).toBeInTheDocument(); expect(within(card).getByText('Casy nezadane')).toBeInTheDocument();
+    expect(within(card).getByText('Zachycený Petr')).toBeInTheDocument(); expect(within(card).getByText('Časy nezadané')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Obnovit data a ponechat výběr' }));
     await screen.findByRole('checkbox', { name: 'Zkontroloval jsem výběr po obnovení dat' });
     expect(screen.getByRole('button', { name: 'Propojit směny' })).toBeDisabled(); fireEvent.click(screen.getByRole('button', { name: 'Zpět k výběru' }));
     expect(within(card).getByText('Obnovená Zuzana')).toBeInTheDocument(); expect(within(card).queryByText('Zachycený Petr')).not.toBeInTheDocument();
-    expect(within(card).getByText('Ceka CH')).toBeInTheDocument(); expect(within(card).getByText(/08:00 - 16:00/)).toBeInTheDocument();
-    expect(within(card).queryByText('Ceka COO')).not.toBeInTheDocument(); expect(screen.getByText('Vybráno: 2')).toBeInTheDocument(); expect(card).toBeChecked();
+    expect(within(card).getByText('Čeká na CH')).toBeInTheDocument(); expect(within(card).getByText(/08:00 - 16:00/)).toBeInTheDocument();
+    expect(within(card).queryByText('Čeká na COO')).not.toBeInTheDocument(); expect(screen.getByText('Vybráno: 2')).toBeInTheDocument(); expect(card).toBeChecked();
     expect(boundary.save).toHaveBeenCalledOnce(); expect(boundary.reports).toHaveBeenCalledTimes(3);
   });
 

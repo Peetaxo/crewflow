@@ -937,7 +937,7 @@ describe('EventDetailView', () => {
       locationLat: 50.0929,
       locationLng: 14.4502,
       meetingLocation: 'H15',
-      description: 'Sraz u hlavniho vstupu a po akci uklid skladu.',
+      description: '• Sraz u hlavního vstupu.\n- Po akci úklid skladu.',
     };
 
     vi.doMock('../context/useAppContext', () => ({
@@ -1019,7 +1019,8 @@ describe('EventDetailView', () => {
     expect(screen.getByText('Rozpracované')).toBeInTheDocument();
     expect(screen.queryByText('0h')).not.toBeInTheDocument();
 
-    const descriptionSection = screen.getByRole('heading', { name: 'Popis akce' }).closest('section');
+    const descriptionSection = screen.getByRole('heading', { name: 'Pokyny k akci' }).closest('section');
+    expect(within(descriptionSection!).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Sraz u hlavního vstupu.', 'Po akci úklid skladu.']);
     const crewSection = screen.getByRole('heading', { name: 'Přiřazená crew' }).closest('section');
 
     expect(descriptionSection).not.toBeNull();
@@ -1093,6 +1094,8 @@ describe('EventDetailView', () => {
     const crewSection = screen.getByRole('heading', { name: 'Přiřazená crew' }).closest('section');
 
     expect(crewSection).toHaveTextContent('2/5');
+    fireEvent.click(screen.getByRole('button', { name: 'Přejít na přiřazenou crew' }));
+    expect(screen.getByRole('heading', { name: 'Přiřazená crew' })).toHaveFocus();
   });
 
   it('hides other assigned Crew hours while keeping the current Crew summary visible', async () => {
@@ -1348,8 +1351,10 @@ describe('EventDetailView', () => {
     expect(screen.getByRole('heading', { name: 'Přiřazená crew' }).closest('section')).toHaveTextContent('1/5');
     expect(screen.getByText(/Eva Test/, { selector: 'p' })).toBeInTheDocument();
     const hero = screen.getByRole('region', { name: 'TEST' });
-    const messageButton = within(hero).getByRole('button', { name: 'Napsat crew' });
-    expect(within(hero).getByRole('button', { name: 'Upravit' })).toBeInTheDocument();
+    expect(within(hero).getByText('JTI001')).toBeInTheDocument();
+    const crewSection = screen.getByRole('region', { name: 'Přiřazená crew' });
+    const messageButton = within(crewSection).getByRole('button', { name: 'Napsat crew' });
+    expect(within(screen.getByRole('banner')).getByRole('button', { name: 'Upravit' })).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Napsat crew' })).toHaveLength(1);
     fireEvent.click(messageButton);
     expect(composeCrewMessage).toHaveBeenCalledExactlyOnceWith({ recipients: ['+420700000001', '+421900000002'] });

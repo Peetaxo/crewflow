@@ -1,13 +1,15 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as AlertDialog from '@radix-ui/react-alert-dialog';
-import { ChevronDown, X } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, ChevronLeft, X } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
+import { cs } from 'date-fns/locale';
 import { toast } from 'sonner';
-import type { Event, EventContactOption } from '../../types';
+import type { Event, EventContactOption, Role } from '../../types';
 import { applyEventDraft, getEventById, getEventContactOptions, getEventFormOptions, normalizeEventSchedules, saveEvent } from '../../features/events/services/events.service';
-import { createEventFormPlan, getEventFormDates, serializeEventFormPlan, validateEventForm, type EventFormPlan } from '../../features/events/services/event-form-state';
+import { createEventFormPlan, eventFormSteps, getEventFormDates, getFormApproverId, serializeEventFormPlan, validateEventStep, type EventFormPlan, type EventFormStep } from '../../features/events/services/event-form-state';
 import EventAddressField from '../../features/events/components/EventAddressField';
+import { EventFormContacts } from '../../features/events/components/EventFormContacts';
 import EventDayPlanner from '../../features/events/components/EventDayPlanner';
 import EventLocationPickerModal from '../../features/events/components/EventLocationPickerModal';
 import EventMapPreview from '../../features/events/components/EventMapPreview';
@@ -18,10 +20,14 @@ interface EventEditModalProps {
   onClose: () => void;
   onChange: (event: Event | null) => void;
   mode?: 'create' | 'edit';
+  role?: Role;
 }
 
 interface DraftCache {
   identity: string | null;
+  step: EventFormStep;
+  selectedPlanDate: string;
+  useManualContact: boolean;
   plan: EventFormPlan;
   multipleDays: boolean;
   cachedEndDate: string;
@@ -40,8 +46,17 @@ const createDraftCache = (event: Event | null, identity: string | null): DraftCa
       to: event.phaseTimes?.pripravy?.to ?? event.endTime ?? '',
     }];
   }
-  return { identity, plan: event ? createEventFormPlan({ ...event, phaseSchedules: schedules }) : {},
-    multipleDays: Boolean(event?.endDate && event.endDate !== event.startDate), cachedEndDate: event?.endDate ?? '', dirty: false, advancedOpen: Boolean(event?.showDayTypes) };
+  return {
+    identity,
+    step: 'term',
+    selectedPlanDate: event?.startDate ?? '',
+    useManualContact: Boolean(!event?.contactProfileId && event?.contactPerson),
+    plan: event ? createEventFormPlan({ ...event, phaseSchedules: schedules }) : {},
+    multipleDays: Boolean(event?.endDate && event.endDate !== event.startDate),
+    cachedEndDate: event?.endDate ?? '',
+    dirty: false,
+    advancedOpen: Boolean(event?.showDayTypes),
+  };
 };
 
 const restoreFocus = (preferred: HTMLElement | null, fallback: HTMLElement | null) => {
@@ -51,7 +66,10 @@ const restoreFocus = (preferred: HTMLElement | null, fallback: HTMLElement | nul
   target.focus({ preventScroll: true });
 };
 
-const EventEditModal = ({ editingEvent, onClose, onChange, mode }: EventEditModalProps) => {
+const stepTitles: Record<EventFormStep, string> = { term: 'Zakázka a termín', plan: 'Plán směn', location: 'Místo a pokyny', contacts: 'Kontakty a schvalování' };
+const stepActions: Record<EventFormStep, string> = { term: 'Pokračovat na plán směn', plan: 'Pokračovat na místo a pokyny', location: 'Pokračovat na kontakty', contacts: 'Vytvořit akci' };
+
+const EventEditModal = ({ editingEvent, onClose, onChange, mode, role }: EventEditModalProps) => {
   const draftIdentity = editingEvent ? editingEvent.supabaseId ?? `local:${editingEvent.id}` : null;
   const [cacheState, setCache] = useState(() => createDraftCache(editingEvent, draftIdentity));
   // A suspended render must not replace the committed draft cache or request identity.
@@ -67,6 +85,9 @@ const EventEditModal = ({ editingEvent, onClose, onChange, mode }: EventEditModa
   const [contactsError, setContactsError] = useState('');
   const [contactsRetry, setContactsRetry] = useState(0);
   const projectMenuRef = useRef<HTMLDivElement | null>(null);
+  const previousStepRef = useRef(cache.step);
+  const bodyRef = useRef<HTMLFieldSetElement | null>(null);
+  const stepTitleRef = useRef<HTMLHeadingElement | null>(null);
   const titleRef = useRef<HTMLHeadingElement | null>(null);
   const focusScopeMarkerRef = useRef<HTMLSpanElement | null>(null);
   const formOpenerRef = useRef<HTMLElement | null>(null);
@@ -97,6 +118,12 @@ const EventEditModal = ({ editingEvent, onClose, onChange, mode }: EventEditModa
     setIsSaving(false); setIsAddressResolving(false); setIsLocationPickerOpen(false);
     setIsProjectMenuOpen(false); setConfirmation(null); setError('');
   }, [draftIdentity]);
+  useLayoutEffect(() => {
+    if (cache.step === previousStepRef.current) return;
+    previousStepRef.current = cache.step;
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+    stepTitleRef.current?.focus({ preventScroll: true });
+  }, [cache.step]);
   useEffect(() => {
     if (!draftIdentity) return;
     let active = true;
@@ -118,15 +145,20 @@ const EventEditModal = ({ editingEvent, onClose, onChange, mode }: EventEditModa
   const activeDates = new Set(dates);
   const trimmedDates = Object.keys(cache.plan).filter((date) => !activeDates.has(date) && (cache.plan[date].free || cache.plan[date].phases.length)).sort();
   const contactApprovesHours = editingEvent.contactApprovesHours ?? true;
-  const intendedApproverId = contactApprovesHours ? editingEvent.contactProfileId : editingEvent.timelogApproverProfileId;
-  const approvalUnavailable = !contactsLoading && !contactsError && !contacts.find((contact) => contact.profileId === intendedApproverId)?.canApproveHours;
+  const stepIndex = eventFormSteps.indexOf(cache.step);
+  const selectedPlanDate = activeDates.has(cache.selectedPlanDate) ? cache.selectedPlanDate : dates[0];
+  const showStep = (step: EventFormStep) => isEdit || cache.step === step;
   const hasMapCoordinates = typeof editingEvent.locationLat === 'number' && Number.isFinite(editingEvent.locationLat)
     && Math.abs(editingEvent.locationLat) <= 90 && typeof editingEvent.locationLng === 'number'
     && Number.isFinite(editingEvent.locationLng) && Math.abs(editingEvent.locationLng) <= 180;
   const patchEvent = (patch: Partial<Event>) => {
     if (saveInFlightRef.current) return;
     setCache((current) => ({ ...current, dirty: true })); setError('');
-    onChange(applyEventDraft({ ...editingEvent, ...patch }));
+    const updated = { ...editingEvent, ...patch };
+    if (getFormApproverId(updated) !== getFormApproverId(editingEvent) && updated.allowApproverTimelogEdits) {
+      updated.allowApproverTimelogEdits = false;
+    }
+    onChange(applyEventDraft(updated));
   };
   const requestClose = (opener?: HTMLElement) => {
     if (saveInFlightRef.current) return;
@@ -146,12 +178,28 @@ const EventEditModal = ({ editingEvent, onClose, onChange, mode }: EventEditModa
     mapPickerOpenerRef.current = opener;
     setIsLocationPickerOpen(true);
   };
+  const goToStep = (step: EventFormStep) => {
+    setIsProjectMenuOpen(false);
+    setError('');
+    setCache((current) => ({ ...current, step }));
+  };
+  const checkStep = (step: EventFormStep) => {
+    try {
+      validateEventStep(step, editingEvent, cache.plan);
+      if (step === 'contacts' && !isEdit && !cache.useManualContact && !editingEvent.contactProfileId) {
+        throw new Error('Vyberte nebo doplňte kontaktní osobu.');
+      }
+      return true;
+    } catch (cause) {
+      if (!isEdit) setCache((current) => ({ ...current, step }));
+      setError(cause instanceof Error ? cause.message : 'Zkontrolujte údaje akce.');
+      return false;
+    }
+  };
   const handleSave = async (confirmedTrim = false) => {
     if (saveInFlightRef.current || isAddressResolving) return;
     const nextEvent = { ...editingEvent, scheduleVersion: 2 as const, contactApprovesHours, ...serializeEventFormPlan(editingEvent, cache.plan) };
-    try { validateEventForm(nextEvent, cache.plan); } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Zkontrolujte údaje akce.'); return;
-    }
+    if (!eventFormSteps.every(checkStep)) return;
     if (!confirmedTrim && trimmedDates.length) {
       confirmationOpenerRef.current = saveButtonRef.current;
       setConfirmation('trim');
@@ -172,10 +220,27 @@ const EventEditModal = ({ editingEvent, onClose, onChange, mode }: EventEditModa
     }
   };
 
+  const submitStep = () => {
+    if (saveInFlightRef.current || isAddressResolving) return;
+    if (isEdit || cache.step === 'contacts') { void handleSave(); return; }
+    if (checkStep(cache.step)) goToStep(eventFormSteps[stepIndex + 1]);
+  };
+  const planner = <div className="event-form-section">
+    <label className="event-form-toggle"><input type="checkbox" checked={Boolean(editingEvent.showDayTypes)} onChange={(e) => patchEvent({ showDayTypes: e.target.checked })} />Rozdělit akci na fáze</label>
+    {editingEvent.showDayTypes && <>
+      {!isEdit && <label className="event-form-label">Den plánu<select value={selectedPlanDate ?? ''} onChange={(e) => setCache({ ...cache, selectedPlanDate: e.target.value })}>
+        {dates.map((date, index) => <option key={date} value={date}>{format(parseISO(date), 'EEEE d. MMMM', { locale: cs })} · {index + 1} ze {dates.length}</option>)}
+      </select></label>}
+      <EventDayPlanner dates={isEdit ? dates : selectedPlanDate ? [selectedPlanDate] : []} plan={cache.plan} onChange={(plan) => { setCache({ ...cache, plan, dirty: true }); setError(''); }} />
+    </>}
+    <label className="event-form-toggle"><input id="allowCrewTimeProposal" type="checkbox" checked={Boolean(editingEvent.allowCrewTimeProposal)} onChange={(e) => patchEvent({ allowCrewTimeProposal: e.target.checked })} />Povolit Crew navrhnout čas příchodu a odchodu</label>
+    <label className="event-form-toggle"><input type="checkbox" checked={Boolean(editingEvent.mealAllowanceEnabled)} onChange={(e) => patchEvent({ mealAllowanceEnabled: e.target.checked })} />Povolit stravné ve výkazech</label>
+  </div>;
+
   return <><span ref={focusScopeMarkerRef} hidden /><Dialog.Root open onOpenChange={(open) => { if (!open) requestClose(); }}>
     <Dialog.Portal container={portalContainer}>
       <Dialog.Overlay className="event-form-overlay" />
-      <Dialog.Content className="event-form-dialog" aria-describedby={undefined}
+      <Dialog.Content className={isEdit ? "event-form-dialog" : "event-form-dialog event-form-wizard"} aria-describedby={undefined}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           const activeElement = document.activeElement;
@@ -191,20 +256,28 @@ const EventEditModal = ({ editingEvent, onClose, onChange, mode }: EventEditModa
         onEscapeKeyDown={(event) => { event.preventDefault(); requestClose(); }}
         onInteractOutside={(event) => event.preventDefault()}>
         <header className="event-form-header">
+          {!isEdit && <button type="button" disabled={isSaving} className="event-form-icon-button" aria-label="Zpět" onClick={(event) => stepIndex ? goToStep(eventFormSteps[stepIndex - 1]) : requestClose(event.currentTarget)}><ChevronLeft size={20} /></button>}
           <Dialog.Title ref={titleRef} tabIndex={-1}>{isEdit ? 'Upravit akci' : 'Nová akce'}</Dialog.Title>
           <button type="button" disabled={isSaving} className="event-form-icon-button" aria-label="Zavřít formulář" onClick={(event) => requestClose(event.currentTarget)}><X size={22} /></button>
+          {!isEdit && role && <span className="event-form-role">{role === 'crewhead' ? 'CH' : role.toUpperCase()}</span>}
         </header>
-        <form className="event-form-layout" onSubmit={(event) => { event.preventDefault(); void handleSave(); }} noValidate>
-          <fieldset disabled={isSaving} aria-busy={isSaving} className="event-form-body">
-            <section className="event-form-section" aria-label="Základní údaje">
+        <form className="event-form-layout" onSubmit={(event) => { event.preventDefault(); submitStep(); }} noValidate>
+          <fieldset ref={bodyRef} disabled={isSaving} aria-busy={isSaving} className="event-form-body">
+            {!isEdit && <div className="event-form-step-heading">
+              <div className="event-form-progress" aria-hidden="true">{eventFormSteps.map((step, index) => <span key={step} data-complete={index <= stepIndex} />)}</div>
+              <p>Krok {stepIndex + 1} / {eventFormSteps.length}</p>
+              <h3 ref={stepTitleRef} tabIndex={-1}>{stepTitles[cache.step]}</h3>
+            </div>}
+            {showStep('term') && <><section className="event-form-section" aria-label="Základní údaje">
               <label className="event-form-label">Název akce<input required value={editingEvent.name} onChange={(e) => patchEvent({ name: e.target.value })} /></label>
-              <div className="event-form-grid">
+              <div className="event-form-grid event-form-project-client">
                 <div ref={projectMenuRef} className="event-form-project">
                   <label className="event-form-label" htmlFor="event-job">Job Number</label>
                   <div className="event-form-inline">
                     <input id="event-job" required value={editingEvent.job} placeholder="Např. NEX300" onChange={(e) => { patchEvent({ job: e.target.value.toUpperCase() }); setIsProjectMenuOpen(true); }} onFocus={() => setIsProjectMenuOpen(true)} />
                     <button type="button" className="event-form-icon-button" aria-label="Rozbalit projekty" aria-expanded={isProjectMenuOpen} onClick={() => setIsProjectMenuOpen(!isProjectMenuOpen)}><ChevronDown size={20} /></button>
                   </div>
+                  {!isEdit && <p className="event-form-hint">Vyberte projekt nebo zadejte nový kód pro založení projektu.</p>}
                   {isProjectMenuOpen && <div className="event-form-project-options">
                     {filteredProjects.length ? filteredProjects.map((project) => <button key={project.id} type="button" onClick={() => selectProject(project.id)}><strong>{project.id}</strong><span>{project.name} · {project.client}</span></button>) : <p>Akce vytvoří nový projekt automaticky.</p>}
                   </div>}
@@ -215,14 +288,14 @@ const EventEditModal = ({ editingEvent, onClose, onChange, mode }: EventEditModa
               </div>
             </section>
             <section className="event-form-section" aria-labelledby="event-term-title">
-              <div className="event-form-section-heading"><h3 id="event-term-title">Termín akce</h3>
+              <div className="event-form-section-heading"><h3 id="event-term-title" className={isEdit ? undefined : "sr-only"}>Termín akce</h3>
                 <label className="event-form-toggle"><input type="checkbox" checked={cache.multipleDays} onChange={(e) => {
                   const multipleDays = e.target.checked;
                   setCache({ ...cache, dirty: true, multipleDays, cachedEndDate: multipleDays ? cache.cachedEndDate : editingEvent.endDate });
                   patchEvent({ endDate: multipleDays ? cache.cachedEndDate || editingEvent.startDate : editingEvent.startDate });
                 }} />Více dní</label>
               </div>
-              {cache.multipleDays ? <div className="event-form-grid">
+              {cache.multipleDays ? <div className="event-form-grid event-form-term-grid">
                 <div className="event-form-term"><h4>Začátek akce</h4>
                   <label className="event-form-label">Datum začátku<input required type="date" value={editingEvent.startDate} onChange={(e) => patchEvent({ startDate: e.target.value })} /></label>
                   <label className="event-form-label">Začátek<input required type="time" value={editingEvent.startTime ?? ''} onChange={(e) => patchEvent({ startTime: e.target.value })} /></label>
@@ -239,61 +312,29 @@ const EventEditModal = ({ editingEvent, onClose, onChange, mode }: EventEditModa
                 </div>
               </>}
             </section>
-            <section className="event-form-section" aria-label="Místo akce">
+            </>}
+            {showStep('plan') && <section className="event-form-section" aria-label="Plán směn">
+              <label className="event-form-label">Potřebný počet Crew<input required type="number" min="0" step="1" value={Number.isNaN(editingEvent.needed) ? '' : editingEvent.needed} onChange={(e) => patchEvent({ needed: e.target.value === '' ? NaN : Number(e.target.value) })} /></label>
+              {isEdit ? <details className="event-form-advanced" open={cache.advancedOpen} onToggle={(e) => {
+                const advancedOpen = e.currentTarget.open;
+                setCache((current) => current.advancedOpen === advancedOpen ? current : { ...current, advancedOpen });
+              }}><summary>Pokročilé nastavení</summary>{planner}</details> : planner}
+            </section>}
+            {showStep('location') && <section className="event-form-section" aria-label="Místo akce">
               <EventAddressField key={draftIdentity} value={editingEvent} mapButtonRef={mapButtonRef} onResolvingChange={setIsAddressResolving} onPickMap={() => openLocationPicker(mapButtonRef.current)} onChange={(selection) => patchEvent({ ...selection, city: selection.address })} />
               {hasMapCoordinates && <EventMapPreview address={editingEvent.address || editingEvent.city} locationLat={editingEvent.locationLat} locationLng={editingEvent.locationLng} onEdit={openLocationPicker} />}
-            </section>
-            <section className="event-form-section" aria-labelledby="event-contact-title">
-              <h3 id="event-contact-title">Kontakt na akci</h3>
-              <label className="event-form-label">Koordinátor směny<select value={editingEvent.coordinatorProfileId??''} disabled={contactsLoading} onChange={e=>patchEvent({coordinatorProfileId:e.target.value||null})}>
-                <option value="">{mode==='create'?'Autor směny':'Tým COO'}</option>
-                {editingEvent.coordinatorProfileId&&!contacts.some(c=>c.profileId===editingEvent.coordinatorProfileId)&&<option value={editingEvent.coordinatorProfileId}>Uložený koordinátor</option>}
-                {contacts.filter(c=>(c.canCoordinate??c.canApproveHours)||c.profileId===editingEvent.coordinatorProfileId).map(c=><option key={c.profileId} value={c.profileId}>{c.name}</option>)}
-              </select></label>
-              <p className="event-form-hint">Koordinátor a kontaktní osoba s účtem dostávají upozornění na nové přihlášky.</p>
-              {contactsLoading && <p role="status" className="event-form-hint">Načítám kontakty…</p>}
-              {contactsError && <div role="alert" className="event-form-error">{contactsError} <button type="button" className="event-form-text-button" onClick={() => setContactsRetry((retry) => retry + 1)}>Zkusit znovu</button></div>}
-              <label className="event-form-label">Vybrat kontakt<select value={editingEvent.contactProfileId ?? ''} disabled={contactsLoading} onChange={(e) => {
-                const contact = contacts.find((item) => item.profileId === e.target.value);
-                patchEvent(contact ? { contactProfileId: contact.profileId, contactPerson: contact.name, contactPhone: contact.phone } : { contactProfileId: null });
-              }}>
-                <option value="">Zadat kontakt ručně</option>
-                {editingEvent.contactProfileId && !contacts.some((item) => item.profileId === editingEvent.contactProfileId) && <option value={editingEvent.contactProfileId}>{editingEvent.contactPerson || 'Uložený kontakt'}</option>}
-                {contacts.map((contact) => <option key={contact.profileId} value={contact.profileId}>{contact.name}</option>)}
-              </select></label>
-              <div className="event-form-grid">
-                <label className="event-form-label">Kontaktní osoba<input required value={editingEvent.contactPerson ?? ''} autoComplete="name" onChange={(e) => patchEvent({ contactPerson: e.target.value, contactProfileId: null })} /></label>
-                <label className="event-form-label">Telefon<input type="tel" value={editingEvent.contactPhone ?? ''} autoComplete="tel" onChange={(e) => patchEvent({ contactPhone: e.target.value })} /></label>
-              </div>
-              <label className="event-form-toggle"><input type="checkbox" checked={contactApprovesHours} onChange={(e) => patchEvent({ contactApprovesHours: e.target.checked })} />Schvaluje také hodiny</label>
-              {!contactApprovesHours && <label className="event-form-label">Schvalovatel hodin<select disabled={contactsLoading} value={editingEvent.timelogApproverProfileId ?? ''} onChange={(e) => patchEvent({ timelogApproverProfileId: e.target.value || null })}>
-                <option value="">Vyberte schvalovatele</option>
-                {editingEvent.timelogApproverProfileId && !contacts.some((item) => item.profileId === editingEvent.timelogApproverProfileId) && <option value={editingEvent.timelogApproverProfileId}>Uložený schvalovatel</option>}
-                {contacts.map((contact) => <option key={contact.profileId} value={contact.profileId}>{contact.name}</option>)}
-              </select></label>}
-              {approvalUnavailable && <p className="event-form-hint">Schvalování bude dostupné po připojení účtu COO.</p>}
-            </section>
-            <section className="event-form-section" aria-label="Další údaje">
-              <label className="event-form-label">Potřebný počet Crew<input required type="number" min="0" step="1" value={Number.isNaN(editingEvent.needed) ? '' : editingEvent.needed} onChange={(e) => patchEvent({ needed: e.target.value === '' ? NaN : Number(e.target.value) })} /></label>
-              <label className="event-form-label">Popis akce<textarea rows={3} value={editingEvent.description ?? ''} onChange={(e) => patchEvent({ description: e.target.value })} /></label>
               <label className="event-form-label">Místo srazu<input value={editingEvent.meetingLocation ?? ''} onChange={(e) => patchEvent({ meetingLocation: e.target.value })} /></label>
-            </section>
-            <details className="event-form-advanced" open={cache.advancedOpen} onToggle={(e) => {
-              const advancedOpen = e.currentTarget.open;
-              setCache((current) => current.advancedOpen === advancedOpen ? current : { ...current, advancedOpen });
-            }}>
-              <summary>Pokročilé nastavení</summary><div className="event-form-section">
-                <label className="event-form-toggle"><input type="checkbox" checked={Boolean(editingEvent.showDayTypes)} onChange={(e) => patchEvent({ showDayTypes: e.target.checked })} />Rozdělit akci na fáze</label>
-                {editingEvent.showDayTypes && <EventDayPlanner dates={dates} plan={cache.plan} onChange={(plan) => setCache({ ...cache, plan, dirty: true })} />}
-                <label className="event-form-toggle"><input id="allowCrewTimeProposal" type="checkbox" checked={Boolean(editingEvent.allowCrewTimeProposal)} onChange={(e) => patchEvent({ allowCrewTimeProposal: e.target.checked })} />Povolit Crew navrhnout čas příchodu a odchodu</label>
-              </div>
-            </details>
+              <label className="event-form-label">Popis akce<textarea rows={3} value={editingEvent.description ?? ''} onChange={(e) => patchEvent({ description: e.target.value })} /></label>
+            </section>}
+            {showStep('contacts') && <EventFormContacts event={editingEvent} isEdit={isEdit} role={role} useManualContact={cache.useManualContact}
+              setManualContact={(useManualContact) => setCache((current) => ({ ...current, useManualContact }))}
+              contacts={contacts} loading={contactsLoading} error={contactsError} retry={() => setContactsRetry((retry) => retry + 1)} patch={patchEvent} />}
           </fieldset>
           <footer className="event-form-footer">
             {error && <p role="alert" className="event-form-error">{error}</p>}
             <div className="event-form-footer-actions">
-              <button type="button" className="event-form-secondary" disabled={isSaving} onClick={(event) => requestClose(event.currentTarget)}>Zrušit</button>
-              <button ref={saveButtonRef} type="submit" className="event-form-primary" disabled={isSaving || isAddressResolving}>{isSaving ? 'Ukládám…' : isEdit ? 'Uložit akci' : 'Vytvořit akci'}</button>
+              {isEdit && <button type="button" className="event-form-secondary" disabled={isSaving} onClick={(event) => requestClose(event.currentTarget)}>Zrušit</button>}
+              <button ref={saveButtonRef} type="submit" className="event-form-primary" disabled={isSaving || isAddressResolving}>{!isEdit && (cache.step === 'contacts' ? <Check size={16} aria-hidden /> : <ArrowRight size={16} aria-hidden />)}{isSaving ? 'Ukládám…' : isEdit ? 'Uložit akci' : stepActions[cache.step]}</button>
             </div>
           </footer>
         </form>

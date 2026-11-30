@@ -15,7 +15,7 @@ type ReceiptRow = Database['public']['Tables']['receipts']['Row'];
 
 const reportRow = (overrides: Partial<TimelogRow> = {}): TimelogRow => ({
   id: 'report', event_id: 'event', contractor_id: 'person', km: 0, note: '', review_note: '', status: 'draft',
-  crew_confirmation_snapshot: null, submitted_at: null, approved_at: null,
+  crew_disputed_at: null, crew_confirmation_snapshot: null, submitted_at: null, approved_at: null,
   created_at: '2026-09-23T10:00:00Z', updated_at: '2026-09-23T12:00:00Z', ...overrides,
 });
 
@@ -238,6 +238,7 @@ describe('supabase mappers', () => {
       description: null,
       contact_profile_id: null,
       contact_approves_hours: true,
+      allow_approver_timelog_edits: true,
       timelog_approver_profile_id: null,
       contact_person: null,
       contact_phone: null,
@@ -257,6 +258,7 @@ describe('supabase mappers', () => {
     expect(mapEvent(row).projectId).toBe('project-uuid-1');
     expect(mapEvent(row)).toMatchObject({
       updatedAt: '2026-04-27T00:00:00Z',
+      allowApproverTimelogEdits: true,
       address: 'Rohanske nabrezi 678/23, Praha',
       placeId: 'ChIJ-event-place',
       locationLat: 50.0929,
@@ -347,7 +349,7 @@ describe('supabase mappers', () => {
       id: 'timelog-uuid-1',
       event_id: 'event-uuid-1',
       contractor_id: 'profile-uuid-1',
-      crew_confirmation_snapshot: null,
+      crew_disputed_at: null, crew_confirmation_snapshot: null,
       km: 0,
       note: null,
       review_note: null,

@@ -45,9 +45,14 @@ vi.mock('../../lib/supabase', () => ({ isSupabaseConfigured: false, supabase: nu
 import EventEditModal from './EventEditModal';
 
 const fixture: Event = { id: 1, supabaseId: 'map-test', name: 'Festival', job: 'JOB1', client: 'Klient', startDate: '2026-09-23', endDate: '2026-09-23', startTime: '08:00', endTime: '17:00', city: 'Praha', address: 'Praha', locationLat: 50.0929, locationLng: 14.4502, needed: 2, filled: 0, status: 'upcoming', scheduleVersion: 2, contactPerson: 'Anna' };
-const Host = ({ initial = fixture, onDraft = vi.fn() }: { initial?: Event; onDraft?: (draft: Event) => void }) => {
+const Host = ({ initial = fixture, onDraft = vi.fn(), mode = 'create' }: { initial?: Event; onDraft?: (draft: Event) => void; mode?: 'create' | 'edit' }) => {
   const [draft, setDraft] = useState<Event | null>(initial);
-  return <EventEditModal editingEvent={draft} onChange={(next) => { setDraft(next); if (next) onDraft(next); }} onClose={() => setDraft(null)} />;
+  return <EventEditModal mode={mode} editingEvent={draft} onChange={(next) => { setDraft(next); if (next) onDraft(next); }} onClose={() => setDraft(null)} />;
+};
+
+const openLocationStep = () => {
+  fireEvent.click(screen.getByRole('button', { name: 'Pokračovat na plán směn' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Pokračovat na místo a pokyny' }));
 };
 
 describe('event form map preview', () => {
@@ -56,6 +61,7 @@ describe('event form map preview', () => {
   it('locks saved coordinates and opens the picker from an accessible preview button', async () => {
     const onDraft = vi.fn();
     render(<Host onDraft={onDraft} />);
+    openLocationStep();
     expect(maplibre.Map).toHaveBeenCalledWith(expect.objectContaining({ center: [14.4502, 50.0929], interactive: false }));
     expect(maps[0].on).not.toHaveBeenCalledWith('moveend', expect.any(Function));
     expect(maplibre.Marker).toHaveBeenCalledOnce();
@@ -77,6 +83,7 @@ describe('event form map preview', () => {
   it.each(['Zrušit', 'Zavřít výběr polohy', 'Escape'])('preserves coordinates and returns focus after %s', async (method) => {
     const onDraft = vi.fn();
     render(<Host onDraft={onDraft} />);
+    openLocationStep();
     const opener = screen.getByRole('button', { name: 'Upravit polohu' });
     act(() => opener.focus());
     fireEvent.click(opener);
@@ -93,6 +100,7 @@ describe('event form map preview', () => {
   it('updates the form only on confirmation and keeps the confirmed preview locked', async () => {
     const onDraft = vi.fn();
     render(<Host onDraft={onDraft} />);
+    openLocationStep();
     const opener = screen.getByRole('button', { name: 'Upravit polohu' });
     fireEvent.click(opener);
     act(() => { maps[1].center = { lat: 49.1951234, lng: 16.6068767 }; maps[1].handlers.moveend(); });
@@ -106,6 +114,7 @@ describe('event form map preview', () => {
   it('locks the preview created through the existing map button', async () => {
     const onDraft = vi.fn();
     render(<Host initial={{ ...fixture, locationLat: null, locationLng: null }} onDraft={onDraft} />);
+    openLocationStep();
     expect(screen.queryByRole('button', { name: 'Upravit polohu' })).not.toBeInTheDocument();
     const opener = screen.getByRole('button', { name: 'Vybrat na mapě' });
     fireEvent.click(opener);
@@ -121,9 +130,9 @@ describe('event form map preview', () => {
   it('disables the preview edit action during saving', async () => {
     let completeSave: (() => void) | undefined;
     saveEvent.mockImplementation((event) => new Promise<Event>((resolve) => { completeSave = () => resolve(event); }));
-    render(<Host />);
+    render(<Host mode="edit" />);
     const edit = screen.getByRole('button', { name: 'Upravit polohu' });
-    fireEvent.click(screen.getByRole('button', { name: 'Vytvořit akci' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Uložit akci' }));
     await waitFor(() => expect(saveEvent).toHaveBeenCalledOnce());
     expect(edit).toBeDisabled();
     fireEvent.click(edit);

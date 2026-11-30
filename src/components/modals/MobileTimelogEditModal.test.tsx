@@ -1,3 +1,4 @@
+vi.mock('../../app/providers/useAuth', () => ({ useAuth: () => ({ currentProfileId: 'test-actor' }) }));
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -846,7 +847,7 @@ describe('MobileTimelogEditModal', () => {
 
     render(<MobileTimelogEditModal />);
 
-    expect(screen.getByRole('button', { name: 'Odeslat k potvrzení Crew' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Zkontrolovat úpravy' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Uložit výkaz' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Odeslat ke kontrole' })).not.toBeInTheDocument();
   });
@@ -860,9 +861,11 @@ describe('MobileTimelogEditModal', () => {
 
     render(<MobileTimelogEditModal />);
 
-    expect(screen.getByRole('button', { name: 'Odeslat k potvrzení Crew' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Zkontrolovat úpravy' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Uložit změny' })).not.toBeInTheDocument();
 
+    fireEvent.change(screen.getByLabelText('Poznámka pro Crew'), { target: { value: 'Ověřený čas na místě.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Zkontrolovat úpravy' }));
     fireEvent.click(screen.getByRole('button', { name: 'Odeslat k potvrzení Crew' }));
 
     await waitFor(() => expect(testMocks.saveTimelog).toHaveBeenCalledWith(expect.objectContaining({
@@ -879,7 +882,9 @@ describe('MobileTimelogEditModal', () => {
 
     render(<MobileTimelogEditModal />);
 
-    selectTime('Od', '10:15');
+    fireEvent.change(screen.getByLabelText('Od'), { target: { value: '10:15' } });
+    fireEvent.change(screen.getByLabelText('Poznámka pro Crew'), { target: { value: 'Ověřený čas na místě.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Zkontrolovat úpravy' }));
     fireEvent.click(screen.getByRole('button', { name: 'Odeslat k potvrzení Crew' }));
 
     await waitFor(() => expect(testMocks.saveTimelog).toHaveBeenCalledWith(expect.objectContaining({
@@ -961,12 +966,14 @@ describe('MobileTimelogEditModal', () => {
 
     render(<MobileTimelogEditModal />);
 
-    expect(screen.getByText('Poznámka Crew')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Jídlo a poznámky ke dni' }));
+    expect(screen.getByText(/· Poznámka Crew/)).toBeInTheDocument();
     expect(screen.getByText('Crew napsal původní poznámku.')).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Poznámka pro Crew'), {
       target: { value: 'Upravil jsem konec podle telefonu.' },
     });
+    fireEvent.click(screen.getByRole('button', { name: 'Zkontrolovat úpravy' }));
     fireEvent.click(screen.getByRole('button', { name: 'Odeslat k potvrzení Crew' }));
 
     await waitFor(() => expect(testMocks.saveTimelog).toHaveBeenCalledWith(expect.objectContaining({
@@ -985,8 +992,7 @@ describe('MobileTimelogEditModal', () => {
     };
     render(<MobileTimelogEditModal />);
 
-    fireEvent.click(screen.getByRole('button', { name: '14.07.2026' }));
-    selectTime('Od', '10:15');
+    fireEvent.change(screen.getByLabelText('Od'), { target: { value: '10:15' } });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1000);
     });

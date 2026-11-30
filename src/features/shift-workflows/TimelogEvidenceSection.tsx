@@ -1,11 +1,12 @@
 import React from 'react';
+import { ManagerReportFields } from '../timelogs/components/ManagerReportFields';
 import { Check, ChevronLeft, ChevronRight, Plus, Trash2, X } from 'lucide-react';
 import { MEAL_CONFIG, PHASE_CONFIG } from '../../constants';
 import { KM_RATE } from '../../data';
 import { calculateDayHours, calculateMealAllowance, calculateTotalHours, formatCurrency, isOvernightTimeRange, normalizeMealSelection } from '../../utils';
 import { buildTimelogChangeSummary } from '../timelogs/services/timelog-change-summary';
 import { buildEventScheduleDays } from '../events/services/event-schedule';
-import { canEditTimelog, canSeeTimelogNote } from '../timelogs/services/timelog-permissions';
+import { canEditTimelog, correctionReviewStatus, canSeeTimelogNote } from '../timelogs/services/timelog-permissions';
 import { buildTimelogCalendarDates, createTimelogDayEntryId, getTimelogDayEntryKey, isDateInEventRange, removeTimelogDayEntry, resolveTimelogDayDefaults, upsertTimelogDay } from '../timelogs/services/timelog-day-ui';
 import type { Contractor, Event, Role, Timelog, TimelogDay, TimelogMeal, TimelogType } from '../../types';
 import { Button } from '../../components/ui/button';
@@ -20,6 +21,7 @@ export interface TimelogEvidenceSectionProps {
   role: Role;
   readOnly?: boolean;
   busy?: boolean;
+  actorProfileId?: string | null;
   /** A shared round has one central reason/affected-section control. */
   showReviewNoteEditor?: boolean;
   editorSessionKey: string;
@@ -341,7 +343,7 @@ const TimeWheelPicker: React.FC<TimeWheelPickerProps> = ({
   );
 };
 
-const EvidenceSectionFields = ({ timelog: editingTimelog, event, contractor, role, readOnly = false, busy = false, showReviewNoteEditor = true, onChange }: TimelogEvidenceSectionProps) => {
+const EvidenceSectionFields = ({ timelog: editingTimelog, event, contractor, role, actorProfileId, readOnly = false, busy = false, showReviewNoteEditor = true, onChange }: TimelogEvidenceSectionProps) => {
   const initialDate = editingTimelog.days[0]?.d ?? getEvidenceCalendarDates(event, [])[0] ?? event.startDate;
   const [selection, setSelection] = React.useState(() => ({
     date: initialDate,
@@ -364,7 +366,7 @@ const EvidenceSectionFields = ({ timelog: editingTimelog, event, contractor, rol
   const selectedEntryNumber = selectedEntryIndex + 1;
   const calendarDates = getEvidenceCalendarDates(event, editingTimelog.days);
   const addDayPickerDates = buildAddDayCalendarDates(addDayMonthDate);
-  const isReadOnly = readOnly || !canEditTimelog(editingTimelog, role);
+  const isReadOnly = readOnly || !canEditTimelog(editingTimelog, role, actorProfileId, event);
   const readOnlyCopy = isReadOnly;
   const draftKm = editingTimelog.km;
   const draftNote = editingTimelog.note;
@@ -463,7 +465,7 @@ const EvidenceSectionFields = ({ timelog: editingTimelog, event, contractor, rol
           {showCrewConfirmationChanges && (
             <div className="nodu-mobile-timelog-change-summary">
               <div className="nodu-mobile-timelog-change-summary-header">
-                <span>Upraveno CH</span>
+                <span>{correctionReviewStatus(editingTimelog) === 'pending_coo' ? 'Upraveno COO' : 'Upraveno CH'}</span>
                 <span>Čeká na tvoje potvrzení</span>
               </div>
               <div className="nodu-mobile-timelog-change-summary-list">
@@ -501,7 +503,7 @@ const EvidenceSectionFields = ({ timelog: editingTimelog, event, contractor, rol
             <TimelogReportSummary
               days={displayDays}
               km={draftKm}
-              note={canSeeTimelogNote(role) ? draftNote : ''}
+              note={canSeeTimelogNote(role) || canEditTimelog(editingTimelog, role, actorProfileId, event) ? draftNote : ''}
               mealAllowanceEnabled={mealAllowanceEnabled}
               mealAllowanceTotal={totalMealAllowance}
             />
@@ -892,5 +894,8 @@ const EvidenceSectionFields = ({ timelog: editingTimelog, event, contractor, rol
 /** A controlled field section: persistence and modal ownership belong to its caller. */
 export default function TimelogEvidenceSection(props: TimelogEvidenceSectionProps) {
   const identity = JSON.stringify([props.editorSessionKey, props.timelog.supabaseId ?? props.timelog.id, props.event.supabaseId ?? props.event.id]);
+  if (props.role !== 'crew' && !props.readOnly && canEditTimelog(props.timelog, props.role, props.actorProfileId, props.event)) {
+    return <ManagerReportFields key={identity} {...props} />;
+  }
   return <EvidenceSectionFields key={identity} {...props} />;
 }

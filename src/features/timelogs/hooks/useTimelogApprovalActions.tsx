@@ -31,6 +31,7 @@ interface UseTimelogApprovalActionsOptions {
 }
 
 interface PendingReturnRequest {
+  action: 'rej' | 'dispute';
   ids: number[];
   expectedReviewKeys: string[];
 }
@@ -161,8 +162,8 @@ export const useTimelogApprovalActions = ({
     const expectedReviewKeys = selected.map(report => getTimelogReviewKey(report!));
     const requiresReturnNote = action === 'rej' && selected.some(report => report?.status === 'pending_coo');
 
-    if (requiresReturnNote) {
-      setReturnRequest({ ids: [...ids], expectedReviewKeys });
+    if (requiresReturnNote || action === 'dispute') {
+      setReturnRequest({ action: action === 'dispute' ? 'dispute' : 'rej', ids: [...ids], expectedReviewKeys });
       setReturnNote('');
       setDialogError('');
       return;
@@ -183,11 +184,11 @@ export const useTimelogApprovalActions = ({
 
     const note = returnNote.trim();
     if (!note) {
-      setDialogError('Napiš prosím důvod vrácení.');
+      setDialogError(returnRequest.action === 'dispute' ? 'Napiš prosím důvod nesouhlasu.' : 'Napiš prosím důvod vrácení.');
       return;
     }
 
-    void runMutation(returnRequest.ids, 'rej', returnRequest.expectedReviewKeys, note, true);
+    void runMutation(returnRequest.ids, returnRequest.action, returnRequest.expectedReviewKeys, note, true);
   }, [activation, returnNote, returnRequest, runMutation]);
 
   const approveQuote = useCallback(async (quote: BillingQuote) => {
@@ -204,8 +205,9 @@ export const useTimelogApprovalActions = ({
   }, [activation, currentProfileId, finishSuccessfully, quoteRequest]);
 
   const isBulkReturn = (returnRequest?.ids.length ?? 0) > 1;
-  const dialogTitle = isBulkReturn ? 'Vrátit výkazy k opravě' : 'Vrátit výkaz k opravě';
-  const confirmLabel = isBulkReturn ? 'Vrátit výkazy' : 'Vrátit výkaz';
+  const disputing = returnRequest?.action === 'dispute';
+  const dialogTitle = disputing ? 'Nesouhlas s úpravou výkazu' : isBulkReturn ? 'Vrátit výkazy k opravě' : 'Vrátit výkaz k opravě';
+  const confirmLabel = disputing ? 'Odeslat nesouhlas' : isBulkReturn ? 'Vrátit výkazy' : 'Vrátit výkaz';
 
   const dialog = (<>
     {quoteRequest && activation.active && <Dialog open onOpenChange={(open) => { if (!open && !isPending) setQuoteRequest(null); }}>
@@ -228,13 +230,13 @@ export const useTimelogApprovalActions = ({
         <DialogHeader>
           <DialogTitle>{dialogTitle}</DialogTitle>
           <DialogDescription>
-            Doplň, co je potřeba opravit v evidenci hodin. Tento krok se netýká fakturace.
+            {disputing ? 'Schvalovatel uvidí tvůj důvod společně s původním výkazem a navrženými hodinami.' : 'Doplň, co je potřeba opravit v evidenci hodin.'}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-2">
           <label htmlFor="timelog-return-note" className="text-sm font-semibold text-[color:var(--nodu-text)]">
-            Důvod vrácení
+            {disputing ? 'Důvod nesouhlasu' : 'Důvod vrácení'}
           </label>
           <textarea
             id="timelog-return-note"

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { addMonths, endOfMonth, format, isValid, parseISO, startOfMonth, subMonths } from 'date-fns';
 import { cs } from 'date-fns/locale';
-import { ChevronDown, ChevronLeft, ChevronRight, SlidersHorizontal } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Search, SlidersHorizontal } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import { Button } from '../components/ui/button';
@@ -19,6 +19,7 @@ import { useEventsQuery } from '../features/events/queries/useEventsQuery';
 import { useEventListDetails } from '../features/events/queries/useEventListDetails';
 import { EventHoursExportButton } from '../features/events/components/EventHoursExportButton';
 import { PersonReviewTrigger, TimelogReviewDetails } from '../features/timelogs/components/TimelogReviewDialog';
+import { eventReportRows } from '../features/timelogs/components/event-approval-overview';
 import { EventApprovalPanel } from '../features/timelogs/components/EventApprovalPanel';
 import { getActiveTimelogApproval } from '../features/timelogs/services/timelog-approval-state';
 import {
@@ -27,6 +28,7 @@ import {
 } from '../features/timelogs/services/timelogs.service';
 import { useTimelogApprovalActions } from '../features/timelogs/hooks/useTimelogApprovalActions';
 import { EventRoundBatchAction } from '../features/shift-workflows/EventRoundBatchAction';
+import { localShiftWorkflowId } from '../features/shift-workflows/shift-workflows.local';
 import { splitEventRounds } from '../features/shift-workflows/approval-inbox';
 import { useSharedApprovals } from '../features/shift-workflows/useSharedApprovals';
 import {
@@ -35,7 +37,7 @@ import {
 } from '../features/timelogs/services/timelog-approval-presentation';
 import { buildTimelogChangeSummary } from '../features/timelogs/services/timelog-change-summary';
 import { useTimelogsQuery } from '../features/timelogs/queries/useTimelogsQuery';
-import { canEditTimelog, canSeeTimelogNote, canSubmitTimelog } from '../features/timelogs/services/timelog-permissions';
+import { canEditTimelog, canReviewEventReport, correctionReviewStatus, canSeeTimelogNote, canSubmitTimelog } from '../features/timelogs/services/timelog-permissions';
 import { useIsMobile } from '../hooks/use-mobile';
 
 interface TimelogsViewProps {
@@ -79,7 +81,7 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
   const {
     setEditingTimelog,
     role,
-    searchQuery,
+    searchQuery, setSearchQuery, approvalEventId, setApprovalEventId,
     timelogFilter,
     setTimelogFilter,
   } = useAppContext();
@@ -126,8 +128,19 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
   }, [events]);
   const findEvent = useCallback((report: Timelog) => eventsById.get(report.eventSupabaseId ?? report.eid) ?? null, [eventsById]);
 
+  const sharedApprovals = useSharedApprovals(timelogsQuery.data ?? [], events, contractors);
+  const approvalProfileId = sharedApprovals.scope?.source === 'local' && currentProfileId
+    ? localShiftWorkflowId('profile', currentProfileId) : currentProfileId;
+  const canActOn = (report: Timelog) => isTimelogApprovalActionable(report, role, currentProfileId)
+    || approvalProfileId !== currentProfileId && isTimelogApprovalActionable(report, role, approvalProfileId);
+  const permittedReports = useMemo(() => {
+    const reports = timelogsQuery.data ?? [];
+    return role === 'coo' && scope === 'all'
+      ? reports.filter(report => canReviewEventReport(report, findEvent(report), currentProfileId, true, approvalProfileId))
+      : reports;
+  }, [timelogsQuery.data, role, scope, findEvent, currentProfileId, approvalProfileId]);
   const timelogs = useMemo(() => {
-    const safeTimelogs = timelogsQuery.data ?? [];
+    const safeTimelogs = permittedReports;
     const query = searchQuery.trim().toLowerCase();
 
     if (!query) return safeTimelogs;
@@ -135,15 +148,15 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
     return safeTimelogs.filter((timelog) => {
       const event = findEvent(timelog);
       const contractor = findContractor(timelog.contractorProfileId);
-      if (!event || !contractor) return false;
+      if (!event) return false;
 
       return (
         event.name.toLowerCase().includes(query)
         || event.job.toLowerCase().includes(query)
-        || contractor.name.toLowerCase().includes(query)
+        || contractor?.name.toLowerCase().includes(query)
       );
     });
-  }, [findContractor, findEvent, searchQuery, timelogsQuery.data]);
+  }, [findContractor, findEvent, searchQuery, permittedReports]);
 
   const isCrew = role === 'crew';
   const isCrewMineScope = scope === 'mine' && isCrew;
@@ -159,35 +172,47 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
   }, [selectedTimelogMonth, timelogMonthReferenceDate]);
   const selectedTimelogMonthStart = format(startOfMonth(selectedTimelogMonthDate), 'yyyy-MM-dd');
   const selectedTimelogMonthEnd = format(endOfMonth(selectedTimelogMonthDate), 'yyyy-MM-dd');
+  const canFilterPeriod = isCrewMineScope || (scope === 'all' && role !== 'crew');
   const periodTimelogs = useMemo(() => (
-    isCrewMineScope && timelogPeriodMode === 'month'
+    canFilterPeriod && timelogPeriodMode === 'month'
       ? baseTimelogs.filter((timelog) => hasTimelogDayInRange(timelog, selectedTimelogMonthStart, selectedTimelogMonthEnd))
       : baseTimelogs
-  ), [baseTimelogs, isCrewMineScope, selectedTimelogMonthEnd, selectedTimelogMonthStart, timelogPeriodMode]);
-  const sharedApprovals = useSharedApprovals(timelogsQuery.data ?? [], events, contractors);
+  ), [baseTimelogs, canFilterPeriod, selectedTimelogMonthEnd, selectedTimelogMonthStart, timelogPeriodMode]);
   const showingInbox = timelogFilter === 'inbox';
   const inbox = sharedApprovals.inboxFor(baseTimelogs);
-  const waitingCount = searchQuery.trim() ? sharedApprovals.inboxFor(timelogsQuery.data ?? []).count : inbox.count;
+  const waitingCount = searchQuery.trim() ? sharedApprovals.inboxFor(permittedReports).count : inbox.count;
   const visibleTimelogs = showingInbox ? baseTimelogs : timelogFilter === 'all'
     ? periodTimelogs
     : periodTimelogs.filter((timelog) => timelog.status === timelogFilter);
   const filtered = showingInbox ? inbox.legacy : sharedApprovals.legacyOnly(visibleTimelogs);
-  const managerEventView = scope === 'all' && viewMode === 'event' && !isCrew;
+  const managerEventView = scope === 'all' && !isCrew;
   const rounds = showingInbox ? inbox.rounds : managerEventView ? sharedApprovals.groupsFor(visibleTimelogs).rounds : undefined;
   const eventRounds = splitEventRounds(visibleTimelogs, managerEventView ? rounds ?? [] : [], sharedApprovals.scope?.source === 'local');
   const scopeKey = JSON.stringify([sharedApprovals.identityKey, currentProfileId, role, searchQuery, timelogFilter, viewMode, scope]);
-  const [expandedEvents, setExpandedEvents] = useState<{ key: string; ids: EventId[] }>({ key: '', ids: [] });
+  const [openedEvent, setOpenedEvent] = useState<{ key: string; id: EventId } | null>(null);
+  const selectedEvent = openedEvent?.key === scopeKey ? openedEvent.id : null;
   const allByEvent = useMemo(() => {
     const byEvent = new Map<EventId, Timelog[]>();
-    for (const report of timelogsQuery.data ?? []) {
+    for (const report of permittedReports) {
       const key = report.eventSupabaseId ?? findEvent(report)?.supabaseId ?? report.eid;
       const list = byEvent.get(key);
       if (list) list.push(report);
       else byEvent.set(key, [report]);
     }
     return byEvent;
-  }, [findEvent, timelogsQuery.data]);
+  }, [findEvent, permittedReports]);
   const reportsLoaded = Boolean(timelogsQuery.data) && sharedApprovals.ready !== false;
+  useEffect(() => {
+    if (approvalEventId == null || !reportsLoaded || !eventsQuery.data) return;
+    const event = eventsById.get(approvalEventId);
+    if (!event && eventsById.size < eventsQuery.data.length) return;
+    const id = event?.supabaseId ?? event?.id;
+    if (id != null && allByEvent.has(id)) {
+      if (viewMode !== 'event') { setViewMode('event'); return; }
+      setOpenedEvent({ key: scopeKey, id });
+    }
+    setApprovalEventId(null);
+  }, [approvalEventId, reportsLoaded, eventsQuery.data, eventsById, allByEvent, scopeKey, viewMode, setApprovalEventId]);
   const empty = reportsLoaded && (showingInbox ? inbox.count === 0 : visibleTimelogs.length === 0);
   const emptyMessage = showingInbox && !searchQuery.trim()
     ? 'Žádné výkazy teď nečekají na tebe.'
@@ -228,6 +253,8 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
   const activeFilter = filterOptions.find((filter) => filter.id === timelogFilter) ?? filterOptions[0];
 
   const selectTimelogFilter = (filterId: string) => {
+    if (managerEventView && filterId === 'all' && showingInbox) setViewMode('people');
+    if (managerEventView && filterId === 'inbox' && !showingInbox) setViewMode('event');
     setTimelogFilter(filterId);
     setMobileFilterOpen(false);
   };
@@ -254,20 +281,25 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
     const event = findEvent(report);
     if (event) groupFor(event).timelogs.push(report);
   }
-  if (showingInbox && expandedEvents.key === scopeKey) {
+  if (showingInbox && selectedEvent !== null) {
     for (const event of events) {
       const key = event.supabaseId ?? event.id;
-      if (expandedEvents.ids.includes(key) && allByEvent.has(key)) groupFor(event);
+      if (selectedEvent === key && allByEvent.has(key)) groupFor(event);
     }
   }
   const queueTime = (reports: Timelog[]) => reports.reduce((latest, report) => {
     const round = eventRounds.byReport.get(report);
-    if (!(round?.canAct ?? isTimelogApprovalActionable(report, role, currentProfileId))) return latest;
+    if (!(round?.canAct ?? canActOn(report))) return latest;
     const queuedAt = report.status === 'pending_coo' ? getActiveTimelogApproval(report)?.requestedAt : report.submittedAt;
     return Math.max(latest, Date.parse(queuedAt ?? round?.round.updatedAt ?? '') || 1);
   }, 0);
-  const groupedByEvent = [...groups.values()].sort((a, b) =>
-    (showingInbox ? queueTime(b.timelogs) - queueTime(a.timelogs) : 0)
+  const groupedByEvent = [...groups.values()].map(group => {
+    const actionableIds = new Set(group.timelogs.filter(report => eventRounds.byReport.get(report)?.canAct
+      ?? canActOn(report)).map(report => report.id));
+    const late = showingInbox && eventReportRows(allByEvent.get(group.eventId) ?? [], group.timelogs, actionableIds, () => '', false)
+      .some(row => row.newInQueue);
+    return { ...group, late, queuedAt: showingInbox ? queueTime(group.timelogs) : 0 };
+  }).sort((a, b) => Number(b.late) - Number(a.late) || b.queuedAt - a.queuedAt
     || a.event.startDate.localeCompare(b.event.startDate) || a.event.name.localeCompare(b.event.name, 'cs'));
 
   const timelogActions = useTimelogApprovalActions({
@@ -379,6 +411,8 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
 
   const renderRowActions = (timelog: typeof filtered[number]) => (
     <div className="flex flex-wrap items-center gap-2 [&:empty]:hidden [&_button]:min-h-11">
+      {role === 'crew' && timelog.status === 'pending_crew_confirmation' && <Button variant="outline" disabled={isTimelogActionPending}
+        onClick={() => handleTimelogAction(timelog.id, 'dispute')}>Nesouhlasím se změnou</Button>}
       {canSubmitTimelog(timelog, role) && (
         <Button
           onClick={() => handleTimelogAction(timelog.id, 'sub')}
@@ -393,7 +427,7 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
         <>
           <Button
             onClick={() => handleTimelogAction(timelog.id, 'ch')}
-            disabled={isTimelogActionPending}
+            disabled={isTimelogActionPending || Boolean(timelog.crewDisputedAt)}
             size="sm"
             className="border border-[color:var(--nodu-success-border)] bg-[color:var(--nodu-success-bg)] text-[11px] text-[color:var(--nodu-success-text)] shadow-[0_12px_24px_rgba(47,125,79,0.10)] hover:bg-[color:var(--nodu-success-bg-hover)] hover:shadow-[0_14px_28px_rgba(47,125,79,0.14)] hover:text-[color:var(--nodu-success-text)]"
           >
@@ -410,11 +444,11 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
           </Button>
         </>
       )}
-      {timelog.status === 'pending_coo' && isTimelogApprovalActionable(timelog, role, currentProfileId) && (
+      {timelog.status === 'pending_coo' && canActOn(timelog) && (
         <>
           <Button
             onClick={() => handleTimelogAction(timelog.id, 'coo')}
-            disabled={isTimelogActionPending}
+            disabled={isTimelogActionPending || Boolean(timelog.crewDisputedAt)}
             size="sm"
             className="border border-[color:var(--nodu-success-border)] bg-[color:var(--nodu-success-bg)] text-[11px] text-[color:var(--nodu-success-text)] shadow-[0_12px_24px_rgba(47,125,79,0.10)] hover:bg-[color:var(--nodu-success-bg-hover)] hover:shadow-[0_14px_28px_rgba(47,125,79,0.14)] hover:text-[color:var(--nodu-success-text)]"
           >
@@ -431,7 +465,7 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
           </Button>
         </>
       )}
-      {(scope === 'mine' || !isCrew) && canEditTimelog(timelog, role) && (
+      {(scope === 'mine' || !isCrew) && canEditTimelog(timelog, role, currentProfileId, findEvent(timelog)) && (
         <Button
           onClick={() => setEditingTimelog(timelog)}
           variant="outline"
@@ -459,13 +493,15 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
     const rounds = sharedApprovals.groupsFor([report]).rounds;
     if (rounds.length) return sharedApprovals.cards([report], rounds);
     const person = findContractor(report.contractorProfileId);
-    const actionable = isTimelogApprovalActionable(report, role, currentProfileId);
+    const actionable = canActOn(report);
     const changes = buildTimelogChangeSummary(report);
     return <TimelogReviewDetails report={report} event={event} role={role} busy={isTimelogActionPending}
+      canReadCrewNote={Boolean(currentProfileId && (getActiveTimelogApproval(report)?.approverProfileId === currentProfileId
+        || getActiveTimelogApproval(report)?.approverProfileId === approvalProfileId))}
       rate={person?.hasKnownRate === false ? undefined : person?.rate}
-      onEdit={canEditTimelog(report, role) ? () => { close(); setEditingTimelog(report); } : undefined}
+      onEdit={canEditTimelog(report, role, currentProfileId, event) ? () => { close(); setEditingTimelog(report); } : undefined}
       onReturn={actionable ? () => handleTimelogAction(report.id, 'rej') : undefined}
-      onApprove={actionable ? () => handleTimelogAction(report.id, role === 'crewhead' ? 'ch' : 'coo') : undefined}>
+      onApprove={actionable && !report.crewDisputedAt ? () => handleTimelogAction(report.id, role === 'crewhead' ? 'ch' : 'coo') : undefined}>
       {renderApprovalAssignee(report, event)}
       {shouldShowCrewConfirmedCorrection(report, changes) && renderCrewConfirmedCorrectionNotice(changes)}
       {renderReturnedReview(report)}
@@ -501,7 +537,7 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
         </> }]}
     >
       {showConfirmation && <div className="mt-2 rounded-xl border border-[color:rgb(var(--nodu-accent-rgb)/0.24)] bg-[color:rgb(var(--nodu-accent-rgb)/0.07)] p-2 text-xs">
-        <div className="flex flex-wrap justify-between gap-1 font-semibold text-[color:var(--nodu-accent)]"><span>Upraveno CH</span><span>Čeká na tvoje potvrzení</span></div>
+        <div className="flex flex-wrap justify-between gap-1 font-semibold text-[color:var(--nodu-accent)]"><span>{correctionReviewStatus(timelog) === 'pending_coo' ? 'Upraveno COO' : 'Upraveno CH'}</span><span>Čeká na tvoje potvrzení</span></div>
         <div className="mt-1 space-y-1">{changes.slice(0, 2).map((change) => <div key={change}>{change}</div>)}
           {changes.length > 2 && <div>+ {changes.length - 2} další změny v detailu</div>}
         </div>
@@ -520,9 +556,10 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
     </TimelogSummaryCard>;
   };
 
+  const detailOpen = selectedEvent !== null && groupedByEvent.some(group => group.eventId === selectedEvent);
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-      <div className="mb-6 space-y-4">
+      {!detailOpen && <div className="mb-6 space-y-4">
         <h1 className="pr-12 text-2xl font-semibold tracking-[-0.03em] text-[color:var(--nodu-text)]">{title}</h1>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div role="group" aria-label="Zobrazení výkazů" className="inline-flex max-w-full rounded-[18px] border border-[color:var(--nodu-border)] bg-[color:var(--nodu-paper-strong)] p-1">
@@ -557,8 +594,13 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
           )}
         </div>
 
+        {scope === 'all' && !isCrew && <label className="flex min-h-11 items-center gap-2 rounded-xl border border-[var(--nodu-border)] bg-[var(--nodu-paper-strong)] px-3">
+          <Search size={16} aria-hidden="true" />
+          <input type="search" aria-label="Hledat výkaz" placeholder="Akce, jméno nebo číslo zakázky" value={searchQuery}
+            onChange={e => setSearchQuery(e.target.value)} className="min-w-0 flex-1 bg-transparent py-2 text-sm outline-none" />
+        </label>}
         {!showingInbox && <section aria-label="Období a stav výkazů" className="space-y-3">
-          {isCrewMineScope && (
+          {canFilterPeriod && (
             <div className="inline-flex rounded-[18px] border border-[color:var(--nodu-border)] bg-[color:rgb(var(--nodu-surface-rgb)/0.94)] p-1">
               {(['all', 'month'] as const).map((mode) => (
                 <button
@@ -573,7 +615,7 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
               ))}
             </div>
           )}
-          {isCrewMineScope && timelogPeriodMode === 'month' && (
+          {canFilterPeriod && timelogPeriodMode === 'month' && (
             <div className="flex items-center justify-between rounded-[18px] border border-[color:var(--nodu-border)] bg-[color:rgb(var(--nodu-surface-rgb)/0.94)] p-1 shadow-[0_12px_28px_rgba(47,38,31,0.08)] sm:w-80">
               <button
                 type="button"
@@ -658,17 +700,17 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
             </div>
           )}
         </section>}
-      </div>
+      </div>}
 
       {!timelogsQuery.data && sharedApprovals.ready && <p role="status" className="mb-3 text-sm text-[color:var(--nodu-text-soft)]">
         {timelogsQuery.isError ? 'Výkazy se nepodařilo načíst.' : 'Načítám výkazy…'}
       </p>}
-      {sharedApprovals.cards(visibleTimelogs, managerEventView ? eventRounds.separate : rounds,
+      {!detailOpen && sharedApprovals.cards(visibleTimelogs, managerEventView ? eventRounds.separate : rounds,
         scope === 'all' && !isCrew ? renderExport : undefined)}
 
       {scope === 'all' && viewMode === 'event' ? (
         <div className="space-y-4">
-          {groupedByEvent.map((group) => {
+          {groupedByEvent.filter(group => !detailOpen || group.eventId === selectedEvent).map((group) => {
             if (role === 'coo' || role === 'crewhead') {
               const reports = allByEvent.get(group.eventId) ?? group.timelogs;
               const detail = getEventDetail(group.eventId);
@@ -676,33 +718,38 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
               const ready = reportsLoaded && Boolean(eventsQuery.data) && !timelogsQuery.isError && !eventsQuery.isError;
               const personName = (report: Timelog) => findContractor(report.contractorProfileId)?.name
                 ?? detail.crewAssignments.find(person => person.contractorProfileId === report.contractorProfileId)?.name ?? 'Člen crew';
-              const legacyEntries = group.timelogs.filter(report => !eventRounds.byReport.has(report)
-                && isTimelogApprovalActionable(report, role, currentProfileId)).map(report => ({ report, name: personName(report) }));
+              const actionableIds = new Set(group.timelogs.filter(report => eventRounds.byReport.get(report)?.canAct
+                ?? canActOn(report)).map(report => report.id));
+              const batchReports = group.timelogs.filter(report => !report.crewDisputedAt && actionableIds.has(report.id));
+              const legacyEntries = batchReports.filter(report => !eventRounds.byReport.has(report)
+                && canActOn(report)).map(report => ({ report, name: personName(report) }));
               const legacyIds = legacyEntries.map(entry => entry.report.id);
-              const eligibleRounds = group.timelogs.flatMap(report => {
+              const eligibleRounds = batchReports.flatMap(report => {
                 const round = eventRounds.byReport.get(report);
                 return round?.canAct ? [{ group: round, report, name: personName(report) }] : [];
               });
-              const actionableIds = new Set([...legacyIds, ...eligibleRounds.map(entry => entry.report.id)]);
+              const batchIds = new Set([...legacyIds, ...eligibleRounds.map(entry => entry.report.id)]);
               const submittedPeople = new Set(reports.filter(report => report.status !== 'draft').map(report => report.contractorProfileId));
               const wholeEvent = ready && roster?.length && roster.every(person => person.contractorProfileId && submittedPeople.has(person.contractorProfileId))
-                && reports.every(report => report.contractorProfileId && actionableIds.has(report.id));
+                && reports.every(report => report.contractorProfileId && batchIds.has(report.id));
               const actionLabel = (count: number) => {
-                const selection = wholeEvent && count > 1 && count === actionableIds.size ? 'celou akci' : formatTimelogCount(count);
+                const selection = wholeEvent && count > 1 && count === batchIds.size ? 'celou akci' : formatTimelogCount(count);
                 return role === 'crewhead' ? `Předat ${selection} COO` : `Schválit ${selection} k proplacení`;
               };
               return <EventApprovalPanel key={JSON.stringify([scopeKey, group.eventId])} event={group.event} role={role}
-                reports={reports} visibleReports={group.timelogs} actionableIds={actionableIds}
+                open={selectedEvent === group.eventId} reports={reports} visibleReports={group.timelogs} actionableIds={actionableIds} batchIds={batchIds}
                 roster={roster} reportsComplete={ready}
                 includeHistory={showingInbox && !searchQuery.trim()}
-                onExpandedChange={open => setExpandedEvents(prev => {
-                  const ids = prev.key === scopeKey ? prev.ids.filter(id => id !== group.eventId) : [];
-                  return { key: scopeKey, ids: open ? [...ids, group.eventId] : ids };
-                })}
+                onExpandedChange={open => setOpenedEvent(open ? { key: scopeKey, id: group.eventId } : null)}
+                amountFor={report => {
+                  const person = findContractor(report.contractorProfileId);
+                  return !person || person.hasKnownRate === false ? null : calculateTotalHours(report.days) * person.rate
+                    + report.km * KM_RATE + calculateMealAllowance(report.days, { enabled: Boolean(group.event.mealAllowanceEnabled) });
+                }}
                 personName={personName}
                 assigneeName={report => getTimelogApprovalAssigneeName(report, group.event, contractors)}
                 bulkAction={<EventRoundBatchAction event={group.event} entries={eligibleRounds} legacyEntries={legacyEntries}
-                  label={actionLabel(actionableIds.size)} disabled={isTimelogActionPending || !ready}
+                  label={actionLabel(batchIds.size)} disabled={isTimelogActionPending || !ready}
                   legacyOnlyAction={legacyIds.length > 0 && <Button size="sm" className="min-h-11" disabled={isTimelogActionPending || !ready}
                     onClick={() => executeTimelogAction(legacyIds, role === 'crewhead' ? 'ch' : 'coo')}>{actionLabel(legacyIds.length)}</Button>} />}
                 exportAction={renderExport(group.event)}
@@ -747,6 +794,25 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
               {emptyMessage}
             </div>
           )}
+        </div>
+      ) : managerEventView ? (
+        <div className="space-y-5">
+          {groupedByEvent.map(group => <section key={group.eventId} aria-label={group.event.name}>
+            <div className="flex items-baseline justify-between gap-2"><h2 className="font-semibold">{group.event.name}</h2>
+              <span className="text-xs text-[var(--nodu-text-soft)]">{formatTimelogCount(group.timelogs.length)}</span></div>
+            <div className="divide-y divide-[var(--nodu-border)]">{group.timelogs.map(report => {
+              const person = findContractor(report.contractorProfileId);
+              const name = person?.name ?? 'Člen crew';
+              return <PersonReviewTrigger key={JSON.stringify([scopeKey, report.supabaseId ?? report.id, report.contractorProfileId, report.status])}
+                person={name} event={group.event} busy={isTimelogActionPending} openRound={() => openRound(report)}
+                row={<><span className="flex min-w-0 items-center gap-2"><span aria-hidden="true" className="rounded-xl bg-[var(--nodu-accent-soft)] p-2 text-xs font-semibold">{person?.ii}</span>
+                  <span><strong className="block text-sm">{name}</strong><span className="text-xs text-[var(--nodu-text-soft)]"><StatusBadge status={report.status} /> · {timelogPeriod(report)}</span>
+                    {report.crewDisputedAt && <small className="block font-semibold text-[var(--nodu-warning-text)]">Nesouhlas crew</small>}</span></span>
+                  <span className="flex items-center gap-2 text-sm">{displayTimelogHours(calculateTotalHours(report.days))}<ChevronRight size={15} /></span></>}
+                renderReview={close => renderReview(report, group.event, close)} />;
+            })}</div>
+          </section>)}
+          {empty && <p className="p-6 text-center text-sm">{emptyMessage}</p>}
         </div>
       ) : (
         <div className="space-y-3">

@@ -12,6 +12,7 @@ import {
   deleteTimelogAtomicRpc,
   importApprovedTimelogAtomicRpc,
   saveTimelogAtomicRpc,
+  reviewTimelogCorrectionRpc,
   transitionTimelogStatusesAtomicRpc,
 } from './timelog-mutation-rpc.service';
 import {
@@ -24,7 +25,7 @@ import { getActiveTimelogApproval, getTimelogReviewKey, isTimelogWaitingForProfi
 import { assertTimelogComplete } from './timelog-validation';
 import { assertLegacyTimelogWrite } from './timelog-shared-write-guard';
 
-export type TimelogAction = 'sub' | 'ch' | 'coo' | 'rej';
+export type TimelogAction = 'sub' | 'ch' | 'coo' | 'rej' | 'dispute';
 export interface TimelogActionOptions {
   /** One immutable review key per requested numeric ID, in selection order. */
   expectedReviewKeys?: readonly string[];
@@ -39,7 +40,7 @@ let timelogsHydrationPromise: Promise<void> | null = null;
 let timelogsLoaded = false;
 let timelogsHydrationEpoch = 0;
 let timelogSnapshotGeneration = 0;
-const statusMap: Record<TimelogAction, TimelogStatus> = {
+const statusMap: Record<Exclude<TimelogAction, 'dispute'>, TimelogStatus> = {
   sub: 'pending_ch',
   ch: 'pending_coo',
   coo: 'approved',
@@ -670,6 +671,9 @@ const assertApprovalActionShape = (
   action: TimelogAction,
   options: TimelogActionOptions,
 ): 'handoff' | 'resolve-approved' | 'resolve-returned' | 'transition' => {
+  if ((action === 'ch' || action === 'coo') && timelogs.some(t => t.crewDisputedAt)) {
+    throw new Error('Crew s úpravou nesouhlasí. Nejdřív vyřešte připomínku.');
+  }
   if (action === 'ch') {
     timelogs.forEach((timelog) => assertCompleteForStatus(timelog, 'pending_coo'));
     if (timelogs.some((timelog) => timelog.status !== 'pending_ch')) {
@@ -950,6 +954,7 @@ const updateLocalApprovalAction = async (
       status: isApproved ? 'approved' : 'rejected',
       approvedAt: isApproved ? now : undefined,
       reviewNote: isApproved ? undefined : note,
+      crewDisputedAt: null,
       updatedAt: now,
       approvals: (timelog.approvals ?? []).map((approval) => (
         approval.id === approvalId
@@ -1011,6 +1016,7 @@ const updateTimelogStatusesTo = async (
       timelogs: (snapshot.timelogs ?? []).map((timelog) => {
         if (!ids.includes(timelog.id)) return timelog;
         const updatedTimelog = { ...timelog, status: nextStatus };
+        if (nextStatus === 'rejected') updatedTimelog.crewDisputedAt = null;
         if (nextStatus === 'pending_ch') updatedTimelog.submittedAt = new Date().toISOString();
         if (nextStatus === 'approved' && timelog.status === 'pending_coo') updatedTimelog.approvedAt = new Date().toISOString();
         updatedTimelogs.push(updatedTimelog);
@@ -1034,6 +1040,33 @@ export const updateTimelogStatuses = async (
 ): Promise<Timelog[]> => {
   if (ids.length === 0) return [];
   options.assertCurrent?.();
+  if (action === 'dispute' || (action === 'sub' && getRequestedTimelogs(ids).some(t => t.status === 'pending_crew_confirmation'))) {
+    if (ids.length !== 1) throw new Error('Opravu potvrďte u jednotlivého výkazu.');
+    const selected = getRequestedTimelogs(ids)[0];
+    return runTimelogMutation(getTimelogMutationKeys(selected.id, selected.supabaseId), async assertCurrent => {
+      const current = getRequestedTimelogs(ids)[0];
+      await assertLegacyTimelogWrite([current]);
+      assertCurrent();
+      assertReviewedSelection(ids, options.expectedReviewKeys, [current]);
+      if (current.status !== 'pending_crew_confirmation' || !options.currentProfileId
+        || options.currentProfileId !== current.contractorProfileId) throw new Error('Tento výkaz čeká na potvrzení svého autora.');
+      const reason = options.note?.trim() ?? '';
+      if (action === 'dispute' && !reason) throw new Error('Napište důvod nesouhlasu.');
+      if (appDataSource === 'supabase' && supabase && isSupabaseConfigured) {
+        await reviewTimelogCorrectionRpc(current, action === 'dispute' ? 'dispute' : 'confirm', reason);
+        return reloadApprovalMutationResults([current.supabaseId!], assertCurrent);
+      }
+      const updated: Timelog = { ...current,
+        status: getActiveTimelogApproval(current)?.status === 'pending' ? 'pending_coo' : 'pending_ch',
+        crewDisputedAt: action === 'dispute' ? new Date().toISOString() : null,
+        reviewNote: action === 'dispute' ? [current.reviewNote, 'Crew: ' + reason].filter(Boolean).join('\n') : current.reviewNote,
+        updatedAt: new Date().toISOString(),
+      };
+      updateLocalAppState(snapshot => ({ ...snapshot, timelogs: snapshot.timelogs.map(t => t.id === updated.id ? updated : t) }));
+      invalidateTimelogQueries();
+      return [updated];
+    }, options.assertCurrent);
+  }
   if (options.handoffTargets) {
     if (action !== 'ch' || appDataSource !== 'supabase' || !supabase || !isSupabaseConfigured
       || !options.currentProfileId || options.handoffTargets.length !== ids.length || options.expectedReviewKeys?.length !== ids.length) {
@@ -1400,6 +1433,7 @@ export const saveTimelog = async (updated: Timelog): Promise<Timelog> => {
   }
 
   if (normalizedTimelog.days.length === 0) {
+    if (existingTimelog.status !== 'draft' && existingTimelog.status !== 'rejected') throw new Error('Výkaz musí obsahovat alespoň jeden časový úsek.');
     await deleteTimelog(existingTimelog.id, reviewedUpdatedAt);
     return normalizedTimelog;
   }
@@ -1438,6 +1472,35 @@ export const saveTimelog = async (updated: Timelog): Promise<Timelog> => {
     };
     await assertLegacyTimelogWrite([currentTimelog, persistedTimelog]);
     assertCurrent();
+
+    const correcting = ['pending_ch', 'pending_coo'].includes(currentTimelog.status)
+      && persistedTimelog.status === 'pending_crew_confirmation';
+    const confirming = currentTimelog.status === 'pending_crew_confirmation'
+      && ['pending_ch','pending_coo'].includes(persistedTimelog.status);
+    if (correcting || confirming) {
+      const reason = correcting ? persistedTimelog.reviewNote?.trim() ?? '' : '';
+      if (correcting && !reason) throw new Error('Uveďte důvod úpravy pro crew.');
+      assertTimelogComplete(persistedTimelog);
+      if (persistsToSupabase) {
+        await reviewTimelogCorrectionRpc(currentTimelog, correcting ? 'correct' : 'confirm', reason, persistedTimelog);
+        const [result] = await reloadApprovalMutationResults([currentTimelog.supabaseId!], assertCurrent);
+        return result;
+      }
+      if (correcting) {
+        if (currentTimelog.status === 'pending_coo' && (!canonicalEvent?.allowApproverTimelogEdits || getActiveTimelogApproval(currentTimelog)?.status !== 'pending')) throw new Error('Úprava pro tuto akci není povolena.');
+        const annotatedDays = (days: Timelog['days']) => days.filter(day => day.note).map(day => JSON.stringify([day.id ?? day.d, day.note])).sort();
+        if (persistedTimelog.note !== currentTimelog.note
+          || JSON.stringify(annotatedDays(currentTimelog.days)) !== JSON.stringify(annotatedDays(persistedTimelog.days))) {
+          throw new Error('Původní poznámku crew nelze změnit.');
+        }
+        persistedTimelog.crewConfirmationSnapshot = { changedAt: new Date().toISOString(),
+          before: { days: structuredClone(currentTimelog.days), km: currentTimelog.km, note: currentTimelog.note } };
+      } else {
+        persistedTimelog.status = getActiveTimelogApproval(currentTimelog)?.status === 'pending' ? 'pending_coo' : 'pending_ch';
+      }
+      persistedTimelog.crewDisputedAt = null;
+      persistedTimelog.updatedAt = new Date().toISOString();
+    }
 
     if (persistsToSupabase) {
       const timelogRowId = currentTimelog.supabaseId;

@@ -1,3 +1,4 @@
+import { canReviewEventReport } from '../timelogs/services/timelog-permissions';
 import { getLocalAppState } from '../../lib/app-data';
 import type { Contractor, Event, EventCrewAssignment, Timelog } from '../../types';
 import { getLifecycleSnapshotGeneration } from '../event-lifecycle-generation';
@@ -54,5 +55,16 @@ export async function loadShiftEvidenceData(scope: ShiftWorkflowScope, opened: T
   const legacy = context.workflowId === null && context.activeRound === null
     && context.timelogs.some((t) => ['pending_ch', 'pending_coo', 'pending_crew_confirmation'].includes(t.status))
     && !snapshot.rounds.some((r) => r.contractorProfileId === profileId && r.eventIds.includes(anchor!));
-  return { context, contractor: structuredClone(contractor), events: context.eventIds.map((id) => events.find((e) => e.supabaseId === id)!), legacy };
+  let visibleContext = context;
+  if (scope.role === 'coo') {
+    const permitted = context.timelogs.filter(report =>
+      canReviewEventReport(report, events.find(e => e.supabaseId === report.eventSupabaseId), scope.profileId, legacy, actorProfile));
+    const eventIds = context.eventIds.filter(id => permitted.some(report => report.eventSupabaseId === id));
+    if (!eventIds.includes(anchor!) || context.activeRound?.eventIds.some(id => !eventIds.includes(id))) {
+      throw new ShiftWorkflowError('denied', 'Tento výkaz patří jinému schvalovateli.');
+    }
+    visibleContext = { ...context, anchorEventId: eventIds[0], eventIds, timelogs: permitted };
+  }
+  return { context: visibleContext, contractor: structuredClone(contractor),
+    events: visibleContext.eventIds.map(id => events.find(event => event.supabaseId === id)!), legacy };
 }

@@ -43,6 +43,7 @@ import {
   requestEventWithdrawal,
   withdrawEventApplication,
 } from '../features/events/services/events.service';
+import { getOccurrenceSchedule, type OccurrenceSchedule } from '../features/events/components/event-occurrence-presentation';
 import { EventFilter } from '../features/events/types/events.types';
 import EventListCard, { getListOccurrencesForEvent, getStableEventColorTone, type EventListOccurrence } from '../features/events/components/EventListCard';
 import { EventShiftWorkflowCreateAction } from '../features/shift-workflows/EventShiftWorkflowManagement';
@@ -74,9 +75,9 @@ type EventColorStyle = {
 };
 
 const EVENT_FILTER_OPTIONS = [
-  { id: 'upcoming' as const, label: 'Nadchazejici' },
-  { id: 'past' as const, label: 'Uplynule' },
-  { id: 'all' as const, label: 'Vse' },
+  { id: 'upcoming' as const, label: 'Nadcházející' },
+  { id: 'past' as const, label: 'Uplynulé' },
+  { id: 'all' as const, label: 'Vše' },
 ];
 
 const buildWeekSegments = (weekDays: Date[], events: CalendarEvent[]): CalendarSegment[] => {
@@ -154,7 +155,7 @@ const eventOverlapsDateRange = (event: Event, startDate: string, endDate: string
 );
 
 const getTodayDateKey = () => format(new Date(), 'yyyy-MM-dd');
-const occurrenceHeadingDate = new Intl.DateTimeFormat('cs-CZ', { weekday: 'short', day: 'numeric', month: 'long' });
+const occurrenceHeadingDate = new Intl.DateTimeFormat('cs-CZ', { weekday: 'long', day: 'numeric', month: 'long' });
 
 // A second tap intended for the date can land on a card when the picker collapses.
 const REPEAT_TAP_RADIUS_PX = 24;
@@ -238,6 +239,8 @@ const EventsOverview = ({ selection = null }: { selection?: MobileWorkflowSelect
     setEventsFilter,
     eventsCalendarDate,
     setEventsCalendarDate,
+    eventListDate,
+    setEventListDate,
   } = useAppContext();
   const { currentProfileId } = useAuth();
   const isMobile = useIsMobile();
@@ -260,7 +263,15 @@ const EventsOverview = ({ selection = null }: { selection?: MobileWorkflowSelect
   const eventFilter = selectionActive ? selectionFilter : eventsFilter as EventFilter;
   const todayDateKey = getTodayDateKey();
   const lastDateTap = useRef<{ x: number; y: number; expiresAt: number; repeatStarted: boolean } | null>(null);
-  const [mobileListStartDate, setMobileListStartDate] = useState(() => getTodayDateKey());
+  const [mobileListStartDate, setMobileListStartDate] = useState(() => eventListDate || getTodayDateKey());
+  const [openedOccurrence, setOpenedOccurrence] = useState<{ id: SelectedEventId; date: string } | null>(null);
+  useEffect(() => {
+    if (eventListDate) {
+      setMobileListStartDate(eventListDate);
+      if (selectedEventId != null) setOpenedOccurrence({ id: selectedEventId, date: eventListDate });
+      setEventListDate(null);
+    }
+  }, [eventListDate, selectedEventId, setEventListDate]);
   const [mobileCrewFilter, setMobileCrewFilter] = useState<MobileCrewEventFilter>('all');
   const [presentation, setPresentation] = useState<CapturedEventsPresentation | null>(null);
   const [selectionTimeline, setSelectionTimeline] = useState<CardTimeline>(() => ({ anchorDate: todayDateKey, startDate: todayDateKey, query: '' }));
@@ -357,10 +368,10 @@ const EventsOverview = ({ selection = null }: { selection?: MobileWorkflowSelect
   }, [displayEvents, displayQuery]);
 
   useEffect(() => {
-    if (selectedEventId && !selectedEvent) {
+    if (selectedEventId != null && eventsQuery.data && !selectedEvent) {
       setSelectedEventId(null);
     }
-  }, [selectedEventId, selectedEvent, setSelectedEventId]);
+  }, [selectedEventId, selectedEvent, setSelectedEventId, eventsQuery.data]);
 
   const calendarDate = useMemo(() => {
     if (!eventsCalendarDate) {
@@ -441,12 +452,20 @@ const EventsOverview = ({ selection = null }: { selection?: MobileWorkflowSelect
           && getEventSelectionId(occurrence.event) === selectedEventId;
         if (!isSelectedOccurrence && (occurrence.date < listRangeStart || occurrence.date > listRangeEnd)) return;
         if (!acc[occurrence.date]) acc[occurrence.date] = [];
-        acc[occurrence.date].push(occurrence);
+        acc[occurrence.date].push(isMobileEventFeed ? { ...occurrence, schedule: getOccurrenceSchedule(event, occurrence.date) } : occurrence);
       });
       return acc;
-    }, {} as Record<string, EventListOccurrence[]>)
+    }, {} as Record<string, (EventListOccurrence & { schedule?: OccurrenceSchedule })[]>)
   ), [canManageEvents, isMobileEventDetailOpen, isMobileEventFeed, listRangeEnd, listRangeStart, listVisibleEvents, mobileListStartDate, selectedEventId]);
 
+  const agendaDays = useMemo(() => {
+    if (!isMobileEventFeed) return groupedEventOccurrences;
+    return Object.fromEntries(Object.entries(groupedEventOccurrences).map(([date, occurrences]) => [
+      date, [...occurrences].sort((a, b) =>
+        (a.schedule?.startMinute ?? 1440) - (b.schedule?.startMinute ?? 1440)
+        || a.event.name.localeCompare(b.event.name, 'cs')),
+    ]));
+  }, [isMobileEventFeed, groupedEventOccurrences]);
   const sortedDates = Object.keys(groupedEventOccurrences).sort();
   const historyStart = selectionActive && !selectionTimeline.query.trim() && selectionTimeline.startDate < selectionTimeline.anchorDate ? selectionTimeline.startDate : null;
   if (historyStart && !sortedDates.includes(historyStart)) sortedDates.unshift(historyStart);
@@ -470,7 +489,8 @@ const EventsOverview = ({ selection = null }: { selection?: MobileWorkflowSelect
     return weeks;
   }, [calendarDays]);
 
-  const openEventDetail = (event: Event) => {
+  const openEventDetail = (event: Event, date?: string) => {
+    setOpenedOccurrence(date ? { id: getEventSelectionId(event), date } : null);
     setSelectedEventId(getEventSelectionId(event));
     setEventTab('overview');
   };
@@ -568,6 +588,7 @@ const EventsOverview = ({ selection = null }: { selection?: MobileWorkflowSelect
       setSelectionTimeline((current) => ({ ...current, anchorDate: value, startDate: value }));
     } else {
       setMobileListStartDate(value);
+      if (!isMobileCrewEventFeed && ((eventFilter === 'past' && value >= todayDateKey) || (eventFilter === 'upcoming' && value < todayDateKey))) setEventsFilter('all');
       setEventsCalendarDate(value);
     }
   };
@@ -603,7 +624,7 @@ const EventsOverview = ({ selection = null }: { selection?: MobileWorkflowSelect
       onPointerDownCapture={isMobileEventFeed ? handlePointerDownAfterDateSelection : undefined}
       onPointerCancelCapture={() => { lastDateTap.current = null; }}
       onClickCapture={isMobileEventFeed ? handleClickAfterDateSelection : undefined}
-      initial={{ opacity: 0 }}
+      initial={isMobileEventFeed ? false : { opacity: 0 }}
       animate={{ opacity: 1 }}
       className={selectionActive ? 'nodu-workflow-selection nodu-mobile-workflow-selection' : undefined}
       data-workflow-start-date={selectionActive ? selectionTimeline.startDate : undefined}
@@ -615,6 +636,16 @@ const EventsOverview = ({ selection = null }: { selection?: MobileWorkflowSelect
             <MobileEventsHeader
               date={mobileViewDate}
               crew={isMobileCrewEventFeed}
+              linkAction={selection && !selectedEventId && <button
+                type="button"
+                aria-label="Propojit směny"
+                aria-pressed={selectionActive}
+                className={`ml-auto inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition-colors ${selectionActive
+                  ? 'border-[color:rgb(var(--nodu-accent-rgb)/0.18)] bg-[color:rgb(var(--nodu-accent-rgb)/0.12)] text-[color:var(--nodu-accent)]'
+                  : 'border-[color:var(--nodu-border)] bg-[color:rgb(var(--nodu-surface-rgb)/0.96)] text-[color:var(--nodu-text-soft)]'}`}
+                disabled={selection.draft.busy}
+                onClick={selectionActive ? selection.close : openSelection}
+              ><Link2 size={18} /></button>}
               crewFilter={mobileCrewFilter}
               eventCount={listVisibleEvents.length}
               selectionActive={selectionActive}
@@ -650,7 +681,15 @@ const EventsOverview = ({ selection = null }: { selection?: MobileWorkflowSelect
               {EVENT_FILTER_OPTIONS.map((item) => (
                 <button
                   key={item.id}
-                  onClick={() => selectionActive ? setSelectionFilter(item.id) : setEventsFilter(item.id)}
+                  aria-pressed={eventFilter === item.id}
+                  onClick={() => {
+                    if (selectionActive) { setSelectionFilter(item.id); return; }
+                    if (isMobileEventFeed) {
+                      const firstPastDay = item.id === 'past' ? events.reduce((first, event) => event.startDate < first ? event.startDate : first, todayDateKey) : todayDateKey;
+                      setMobileListStartDate(firstPastDay);
+                    }
+                    setEventsFilter(item.id);
+                  }}
                   className={`rounded-full border px-3 py-1.5 text-[11px] font-semibold transition-all ${
                     eventFilter === item.id
                       ? 'border-[color:rgb(var(--nodu-accent-rgb)/0.18)] bg-[color:rgb(var(--nodu-accent-rgb)/0.12)] text-[color:var(--nodu-accent)]'
@@ -660,19 +699,8 @@ const EventsOverview = ({ selection = null }: { selection?: MobileWorkflowSelect
                   {item.label}
                 </button>
               ))}
-              <span className="text-[11px] font-medium text-[color:var(--nodu-text-soft)]">
-                {listVisibleEvents.length} akci
-              </span>
-              {isMobileEventFeed && selection && !selectedEventId && <button
-                type="button"
-                aria-label="Propojit směny"
-                aria-pressed={selectionActive}
-                className={`ml-auto inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition-colors ${selectionActive
-                  ? 'border-[color:rgb(var(--nodu-accent-rgb)/0.18)] bg-[color:rgb(var(--nodu-accent-rgb)/0.12)] text-[color:var(--nodu-accent)]'
-                  : 'border-[color:var(--nodu-border)] bg-[color:rgb(var(--nodu-surface-rgb)/0.96)] text-[color:var(--nodu-text-soft)]'}`}
-                disabled={selection.draft.busy}
-                onClick={selectionActive ? selection.close : openSelection}
-              ><Link2 size={18} /></button>}
+              {!isMobileEventFeed && <span className="text-[11px] font-medium text-[color:var(--nodu-text-soft)]">{listVisibleEvents.length} akcí</span>}
+
             </div>
           )}
           {selectionActive && <label className="nodu-mobile-workflow-selection__search">Hledat směnu nebo jobnumber
@@ -772,26 +800,27 @@ const EventsOverview = ({ selection = null }: { selection?: MobileWorkflowSelect
           </div>
           <div className="mt-1 text-xs text-[color:var(--nodu-text-soft)]">
             {isMobileCrewEventFeed
-              ? 'Chceš zobrazit i starší akce? Klepni na ikonu kalendáře vlevo nahoře a vyber datum, od kterého je chceš vidět.'
+              ? 'Chceš zobrazit i starší akce? Klepni na ikonu kalendáře nahoře a vyber datum, od kterého je chceš vidět.'
               : isMobileEventFeed
               ? 'Nove moznosti se tu objevi automaticky.'
               : 'Zkuste prepnout filtr nebo vytvorit novou akci.'}
           </div>
         </div>
       ) : effectiveViewMode === 'list' ? (
-        <div className="space-y-6">
+        <div className={isMobileEventFeed ? "nodu-agenda" : "space-y-6"}>
           {sortedDates.map((date) => (
-            <div key={date} className="space-y-3">
-              <div className="flex items-center gap-4 py-4" data-workflow-date={date}>
-                <div className="h-px flex-1 bg-[color:rgb(var(--nodu-text-rgb)/0.1)]"></div>
-                <span className="text-[11px] font-bold uppercase tracking-[0.15em] text-[color:var(--nodu-text-soft)]">
-                  {occurrenceHeadingDate.format(new Date(date))}
+            <section key={date} className={isMobileEventFeed ? "nodu-agenda-day" : "space-y-3"} aria-labelledby={`event-day-${date}`}>
+              <h2 id={`event-day-${date}`} className={isMobileEventFeed ? "nodu-agenda-day__heading" : "flex items-center gap-4 py-4"} data-workflow-date={date}>
+                <span aria-hidden="true" className="h-px flex-1 bg-[color:rgb(var(--nodu-text-rgb)/0.1)]" />
+                <span className={isMobileEventFeed ? 'nodu-agenda-day__date' : 'text-[11px] font-bold uppercase tracking-[0.15em] text-[color:var(--nodu-text-soft)]'}>
+                  {occurrenceHeadingDate.format(parseISO(date))}
                 </span>
-                <div className="h-px flex-1 bg-[color:rgb(var(--nodu-text-rgb)/0.1)]"></div>
-              </div>
-
+                <span className="nodu-agenda-day__count">
+                  {isMobileEventFeed && agendaDays[date]?.length > 0 && `${agendaDays[date].length} ${agendaDays[date].length <= 4 ? 'akce' : 'akcí'}`}
+                </span>
+              </h2>
               <div className="grid grid-cols-1 gap-3">
-                {(groupedEventOccurrences[date] ?? []).map((occurrence) => {
+                {(agendaDays[date] ?? []).map((occurrence) => {
                   const workflowEventId = selectionActive && selection ? (selection.scope.source === 'local'
                     ? shiftWorkflowEventId(occurrence.event, 'local') : occurrence.event.supabaseId ?? `missing:${occurrence.event.id}`) : '';
                   const checked = selection?.draft.eventIds.includes(workflowEventId) ?? false;
@@ -799,12 +828,13 @@ const EventsOverview = ({ selection = null }: { selection?: MobileWorkflowSelect
                   return <EventListCard
                     key={`${occurrence.event.supabaseId ?? occurrence.event.id}-${occurrence.date}`}
                     occurrence={occurrence}
+                    compactSchedule={occurrence.schedule}
                     canManageEvents={canManageEvents}
                     role={role}
                     currentProfileId={currentProfileId}
                     detail={selectionActive ? presentation?.details.get(getEventSelectionId(occurrence.event)) : readDetail(getEventSelectionId(occurrence.event))}
                     selection={selectionActive && selection ? { checked, disabled: selection.draft.locked || (!checked && Boolean(reason)), reason, onToggle: () => selection.toggle(workflowEventId) } : undefined}
-                    onOpen={openEventDetail}
+                    onOpen={(event) => openEventDetail(event, occurrence.date)}
                     onDelete={(event) => setDeleteConfirm({ type: 'event', id: event.supabaseId ?? event.id, name: event.name })}
                     onCopy={(event) => setEditingEvent(createEventCopy(event))}
                     onProfile={(profileId) => { setSelectedContractorProfileId(profileId); setCurrentTab('crew'); }}
@@ -817,7 +847,7 @@ const EventsOverview = ({ selection = null }: { selection?: MobileWorkflowSelect
                 })}
                 {historyStart === date && !groupedEventOccurrences[date]?.length && <div className="nodu-mobile-workflow-selection__history-space" aria-hidden="true" />}
               </div>
-            </div>
+            </section>
           ))}
         </div>
       ) : (
@@ -934,11 +964,12 @@ const EventsOverview = ({ selection = null }: { selection?: MobileWorkflowSelect
       </>}
 
       <EventEditModal
+        role={role}
         editingEvent={editingEvent}
         onClose={() => setEditingEvent(null)}
         onChange={setEditingEvent}
       />
-      {selectedEventId && selectedEvent && isMobile && <EventDetailView />}
+      {selectedEventId && selectedEvent && isMobile && <EventDetailView occurrenceDate={openedOccurrence?.id === selectedEventId ? openedOccurrence.date : undefined} />}
     </motion.div>
   );
   if (isMobile) return normalView(null);

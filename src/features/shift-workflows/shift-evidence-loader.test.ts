@@ -36,6 +36,18 @@ describe('shared evidence loader', () => {
     const value = await loadShiftEvidenceData({ ...scope, role: 'crewhead', profileId: id(5) }, opened(), async () => ({ ...snapshot(), revision: 1 }), new AbortController().signal);
     expect(mocks.assignments).toHaveBeenCalledOnce(); expect(value.context.timelogs).toHaveLength(2);
   });
+  it('opens an assigned frozen round while excluding a later draft owned by another producer', async () => {
+    const coo = { ...scope, role: 'coo' as const, profileId: id(5) };
+    const snap = snapshot();
+    snap.rounds = [{ id: id(40), workflowId: id(10), contractorProfileId: id(3), status: 'pending_coo',
+      timelogIds: [id(21)], eventIds: [id(31)], note: '', updatedAt: reports[0].updatedAt }];
+    mocks.reports.mockResolvedValue([{ ...reports[0], status: 'pending_coo',
+      approvals: [{ status: 'pending', supersededAt: null, approverProfileId: coo.profileId }] }, reports[1]]);
+    const value = await loadShiftEvidenceData(coo, opened(), async () => snap, new AbortController().signal);
+    expect(value.context.eventIds).toEqual([id(31)]);
+    expect(value.events.map(event => event.supabaseId)).toEqual([id(31)]);
+    expect(value.context.activeRound?.timelogIds).toEqual([id(21)]);
+  });
   it('rejects foreign crew evidence before reads and stale scope after awaiting', async () => {
     const read = vi.fn(async () => snapshot());
     await expect(loadShiftEvidenceData({ ...scope, profileId: id(99) }, opened(), read, new AbortController().signal)).rejects.toThrow();

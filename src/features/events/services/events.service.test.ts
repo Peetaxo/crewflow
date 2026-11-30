@@ -1750,6 +1750,8 @@ describe('events.service write flow', () => {
       contact_profile_id: null,
       coordinator_profile_id: null,
       contact_approves_hours: true,
+      allow_approver_timelog_edits: false,
+      meal_allowance_enabled: false,
       timelog_approver_profile_id: null,
       contact_person: null,
       contact_phone: null,

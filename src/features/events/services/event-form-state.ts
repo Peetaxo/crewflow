@@ -123,7 +123,7 @@ const requireValidTime = (value: string | undefined, message: string): number =>
   return minutes;
 };
 
-export const validateEventForm = (event: Event, plan: EventFormPlan): void => {
+const validateEventTerm = (event: Event): void => {
   requireTrimmed(event.job, 'Vyplňte Job Number.');
   requireTrimmed(event.name, 'Vyplňte název akce.');
   requireTrimmed(event.client, 'Vyberte klienta.');
@@ -138,10 +138,9 @@ export const validateEventForm = (event: Event, plan: EventFormPlan): void => {
   if (endDate < startDate || (event.startDate === event.endDate && endTime <= startTime)) {
     throw new Error('Konec akce musí být později než začátek.');
   }
+};
 
-  if (!event.contactProfileId?.trim() && !event.contactPerson?.trim()) {
-    throw new Error('Vyberte nebo doplňte kontaktní osobu.');
-  }
+const validateEventPlan = (event: Event, plan: EventFormPlan): void => {
   if (!Number.isInteger(event.needed) || event.needed < 0) {
     throw new Error('Počet Crew musí být nezáporné celé číslo.');
   }
@@ -163,3 +162,22 @@ export const validateEventForm = (event: Event, plan: EventFormPlan): void => {
     });
   });
 };
+
+export const eventFormSteps = ['term', 'plan', 'location', 'contacts'] as const;
+export type EventFormStep = typeof eventFormSteps[number];
+
+export const validateEventStep = (step: EventFormStep, event: Event, plan: EventFormPlan): void => {
+  if (step === 'term') validateEventTerm(event);
+  if (step === 'plan') validateEventPlan(event, plan);
+  if (step === 'contacts' && !event.contactProfileId?.trim() && !event.contactPerson?.trim()) {
+    throw new Error('Vyberte nebo doplňte kontaktní osobu.');
+  }
+};
+
+export const validateEventForm = (event: Event, plan: EventFormPlan): void => {
+  for (const step of eventFormSteps) validateEventStep(step, event, plan);
+};
+
+export const getFormApproverId = (event: Event) => (event.contactApprovesHours ?? true)
+  ? event.contactProfileId ?? null
+  : event.timelogApproverProfileId ?? null;

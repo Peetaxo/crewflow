@@ -31,10 +31,11 @@ export function getApprovalInbox(visible: Timelog[], all: Timelog[], rounds: Shi
   if (!rounds) return { legacy: [], rounds: [], count: 0 };
   const groups = getApprovalGroups(visible, all, rounds, scope);
   const crew = scope.role === 'crew';
+  const profileId = scope.source === 'local' && scope.profileId ? localShiftWorkflowId('profile', scope.profileId) : scope.profileId;
   const legacy = groups.legacy.filter(report => crew
     ? Boolean(scope.profileId) && report.contractorProfileId === scope.profileId && canSubmitTimelog(report, 'crew')
-    : isTimelogApprovalActionable(report, scope.role, scope.profileId));
-  const profileId = scope.source === 'local' && scope.profileId ? localShiftWorkflowId('profile', scope.profileId) : scope.profileId;
+    : (isTimelogApprovalActionable(report, scope.role, scope.profileId)
+      || profileId !== scope.profileId && isTimelogApprovalActionable(report, scope.role, profileId)) );
   const actionable = groups.rounds.filter(group => group.canAct || (
     crew && group.complete && group.round.contractorProfileId === profileId && group.round.status === 'rejected'
     && group.timelogs.every(report => report.status === 'rejected')

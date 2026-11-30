@@ -1031,6 +1031,7 @@ const toSupabaseEventPayload = async (event: Event, expectedEpoch: number) => {
     contact_profile_id: event.contactProfileId ?? null,
     coordinator_profile_id: event.coordinatorProfileId ?? null,
     contact_approves_hours: event.contactApprovesHours ?? true,
+    allow_approver_timelog_edits: event.allowApproverTimelogEdits ?? false,
     timelog_approver_profile_id: event.timelogApproverProfileId ?? null,
     contact_person: event.contactPerson ?? null,
     contact_phone: event.contactPhone ?? null,
@@ -1039,6 +1040,7 @@ const toSupabaseEventPayload = async (event: Event, expectedEpoch: number) => {
     show_day_types: event.showDayTypes ?? false,
     schedule_version: event.scheduleVersion ?? 1,
     free_days: event.freeDays ?? [],
+    meal_allowance_enabled: event.mealAllowanceEnabled ?? false,
     allow_crew_time_proposal: event.allowCrewTimeProposal ?? false,
     day_types: event.dayTypes ?? null,
     phase_times: event.phaseTimes ?? null,
@@ -1591,6 +1593,7 @@ export const createEmptyEvent = (): Event => {
     showDayTypes: false,
     freeDays: [],
     contactApprovesHours: true,
+    allowApproverTimelogEdits: false,
     allowCrewTimeProposal: false,
   };
 };
@@ -1608,6 +1611,7 @@ export const createEventCopy = (event: Event): Event => {
 
   return {
     ...event,
+    allowApproverTimelogEdits: false,
     id: Math.max(0, ...events.map((item) => item.id)) + 1,
     supabaseId: appDataSource === 'supabase' ? createStableDraftUuid() : undefined,
     updatedAt: undefined,
@@ -1834,6 +1838,8 @@ const matchesSavedEvent = (actual: Event, expected: Event): boolean => (
   && actual.description === expected.description
   && (actual.contactProfileId ?? null) === (expected.contactProfileId ?? null)
   && ((!expected.updatedAt && expected.coordinatorProfileId==null) || (actual.coordinatorProfileId ?? null) === (expected.coordinatorProfileId ?? null))
+  && Boolean(actual.mealAllowanceEnabled) === Boolean(expected.mealAllowanceEnabled)
+  && Boolean(actual.allowApproverTimelogEdits) === Boolean(expected.allowApproverTimelogEdits)
   && (actual.contactApprovesHours ?? true) === (expected.contactApprovesHours ?? true)
   && (actual.timelogApproverProfileId ?? null) === (expected.timelogApproverProfileId ?? null)
   && actual.contactPerson === expected.contactPerson

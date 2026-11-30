@@ -74,7 +74,7 @@ const ProjectDetail = () => {
 
         <ProjectDocuments invoices={summary.invoices} receipts={summary.receipts} events={summary.events} contractors={dependencies.contractors} invoicesQuery={invoicesQuery} receiptsQuery={receiptsQuery} />
       </div>
-      {editingEvent && canManage && <EventEditModal key={project.id} editingEvent={editingEvent} onChange={setEditingEvent} onClose={() => setEditingEvent(null)} mode="create" />}
+      {editingEvent && canManage && <EventEditModal role={role} key={project.id} editingEvent={editingEvent} onChange={setEditingEvent} onClose={() => setEditingEvent(null)} mode="create" />}
     </motion.div>
   );
 };

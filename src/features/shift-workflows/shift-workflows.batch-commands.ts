@@ -1,4 +1,5 @@
 import { format, isValid, parseISO } from 'date-fns';
+import { correctionReviewStatus } from '../timelogs/services/timelog-permissions';
 import type { Timelog, TimelogMeal, TimelogStatus, TimelogType } from '../../types';
 import { normalizeMealSelection, parseTimeToMinutes } from '../../utils';
 import { assertTimelogComplete } from '../timelogs/services/timelog-validation';
@@ -17,12 +18,13 @@ export interface ShiftDraftCommand {
   kind: 'save' | 'submit'; requestId: string; roundId: string | null; workflowId: string | null;
   contractorProfileId: string; anchorEventId: string; timelogs: ShiftReportPayload[];
 }
-export type ShiftRoundAction = 'handoff' | 'approve' | 'return' | 'correct' | 'confirm';
+export type ShiftRoundAction = 'handoff' | 'approve' | 'return' | 'correct' | 'confirm' | 'dispute';
 export interface ShiftTransitionCommand {
   kind: 'transition'; requestId: string; roundId: string; workflowId: string | null; contractorProfileId: string;
   expectedRoundUpdatedAt: string; action: ShiftRoundAction; note: string; affectedEventId: string | null;
   targets: { id: string; expected_updated_at: string; expected_status: TimelogStatus }[];
   corrections: ShiftReportPayload[] | null;
+  confirmationTarget?: 'pending_coo';
   billingQuoteId?: string;
 }
 export type ShiftBatchCommand = ShiftDraftCommand | ShiftTransitionCommand;
@@ -116,19 +118,27 @@ export function prepareShiftTransition(context: ShiftWorkflowContext, requestId:
   const round = context.activeRound;
   if (!uuid(requestId) || !round) invalid();
   const allowed: Record<string, ShiftRoundAction[]> = {
-    pending_ch: ['handoff', 'return', 'correct'], pending_coo: ['approve', 'return'], pending_crew_confirmation: ['confirm'],
+    pending_ch: ['handoff', 'return', 'correct'], pending_coo: ['approve', 'return', 'correct'], pending_crew_confirmation: ['confirm', 'dispute'],
   };
   if (!allowed[round!.status]?.includes(action)) invalid('Tento krok není v aktuálním stavu dostupný.');
   const frozen = reports.filter((t) => round!.timelogIds.includes(t.supabaseId!)).sort((a, b) => a.supabaseId!.localeCompare(b.supabaseId!));
+  if ((action === 'handoff' || action === 'approve') && frozen.some(report => report.crewDisputedAt)) {
+    invalid('Sporný výkaz nejprve vraťte k opravě nebo pošlete nové úpravy crew k potvrzení.');
+  }
+  if (action === 'correct' && round!.status === 'pending_coo' && frozen.some(report =>
+    !report.approvals?.some(a => a.supersededAt === null && a.status === 'pending'))) invalid('Výkazu chybí přiřazený schvalovatel.');
   const note = options.note?.trim() ?? '';
   const affectedEventId = options.affectedEventId ?? null;
-  if (action === 'correct' || action === 'return') {
+  if (action === 'correct' || action === 'return' || action === 'dispute') {
     if (!note || !affectedEventId || !round!.eventIds.includes(affectedEventId)) invalid('Doplňte důvod a vyberte dotčenou směnu.');
   } else if (note || affectedEventId) invalid();
+  const respondsToCorrection = action === 'confirm' || action === 'dispute';
+  if (respondsToCorrection && new Set(frozen.map(correctionReviewStatus)).size !== 1) invalid();
   if (action === 'confirm') serializeShiftReports(frozen, true);
   return { kind: 'transition', requestId, roundId: round!.id, workflowId: context.workflowId, contractorProfileId: context.contractorProfileId,
     expectedRoundUpdatedAt: round!.updatedAt, action, note, affectedEventId,
     targets: frozen.map((t) => ({ id: t.supabaseId!, expected_updated_at: t.updatedAt!, expected_status: t.status })),
     corrections: action === 'correct' ? serializeShiftReports(frozen) : null,
+    ...(respondsToCorrection && correctionReviewStatus(frozen[0]) === 'pending_coo' ? { confirmationTarget: 'pending_coo' as const } : {}),
     ...(options.billingQuoteId ? { billingQuoteId: options.billingQuoteId } : {}) };
 }

@@ -982,3 +982,13 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Detail pages own their bottom actions and safe area. */
+body:has([data-approval-detail], [data-approval-report]) .nodu-mobile-crew-nav,
+.nodu-page-frame--mobile-crew:has([data-approval-detail]) .nodu-mobile-notification-control {
+  display: none;
+}
+
+.nodu-page-frame--mobile-crew:has([data-approval-detail]) {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}

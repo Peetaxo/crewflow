@@ -1,3 +1,4 @@
+vi.mock('../../app/providers/useAuth', () => ({ useAuth: () => ({ currentProfileId: 'manager' }) }));
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -204,7 +205,7 @@ describe('modal contractor identity handling', () => {
 
     render(<TimelogEditModal />);
 
-    fireEvent.click(screen.getByRole('button', { name: /Otevrit detail clena crew UUID Contractor/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Otevřít detail člena crew UUID Contractor/i }));
 
     expect(setEditingTimelog).toHaveBeenCalledWith(null);
     expect(setSelectedContractorProfileId).toHaveBeenCalledWith('profile-uuid-1');

@@ -21,7 +21,7 @@ describe('shared approval surfaces', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.timelogs = [1, 2, 3].map((id) => ({ id, eid: id, supabaseId: `t${id}`, eventSupabaseId: `e${id}`, contractorProfileId: 'person', status: id === 3 ? 'draft' : 'pending_coo', days: [{ d: '2026-09-20', f: '08:00', t: '10:00', type: 'provoz' }], km: 0, note: '' }));
-    mocks.events = [1, 2, 3].map((id) => ({ id, supabaseId: `e${id}`, name: `Směna ${id}`, job: 'JOB' } as Event));
+    mocks.events = [1, 2, 3].map((id) => ({ id, supabaseId: `e${id}`, name: `Směna ${id}`, contactProfileId: 'A', job: 'JOB' } as Event));
     mocks.hook.mockReturnValue({ scope: { source: 'supabase', userId: 'A', profileId: 'A', role: 'coo' }, scopeKey: 'A', ready: true, query: { data: snapshot } });
     mocks.history.mockResolvedValue([]);
   });
@@ -84,9 +84,14 @@ describe('shared approval surfaces', () => {
     }] }));
     render(<Harness />);
     expect(screen.getByText(`${count} actionable rounds`)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: count ? 'Zkontrolovat celý výkaz' : 'Otevřít celý výkaz' })).toBeInTheDocument();
-    expect(screen.getByText('Směna 1')).toBeInTheDocument();
-    expect(screen.getByText('Směna 2')).toBeInTheDocument();
+    if (profileId === 'A') {
+      expect(screen.getByRole('button', { name: count ? 'Zkontrolovat celý výkaz' : 'Otevřít celý výkaz' })).toBeInTheDocument();
+      expect(screen.getByText('Směna 1')).toBeInTheDocument();
+      expect(screen.getByText('Směna 2')).toBeInTheDocument();
+    } else {
+      expect(screen.queryByText('Směna 1')).not.toBeInTheDocument();
+      expect(screen.queryByText('Směna 2')).not.toBeInTheDocument();
+    }
     await act(async () => undefined);
   });
   it('counts the complete CH round once without per-part COO approvals', async () => {

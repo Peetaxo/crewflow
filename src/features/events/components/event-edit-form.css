@@ -67,3 +67,50 @@
   .event-form-dialog { inset: 50% auto auto 50%; transform: translate(-50%, -50%); width: min(700px, calc(100vw - 48px)); height: min(860px, calc(100dvh - 48px)); border: 1px solid var(--nodu-border); border-radius: 24px; box-shadow: 0 28px 80px rgb(0 0 0 / .25); }
   .event-form-header, .event-form-body, .event-form-footer { padding-left: 24px; padding-right: 24px; }
 }
+
+.event-form-wizard .event-form-header {
+  justify-content: flex-start;
+  gap: 2px;
+  padding: max(6px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 6px max(6px, env(safe-area-inset-left));
+}
+.event-form-wizard .event-form-header h2 { flex: 1; font-size: 16px; font-weight: 550; }
+.event-form-wizard .event-form-header .event-form-icon-button { border: 0; background: transparent; }
+.event-form-role { padding: 4px 8px; border-radius: 9px; background: rgb(var(--nodu-text-rgb) / .05); color: var(--nodu-text-soft); font-size: 12px; }
+.event-form-wizard .event-form-body { padding: 14px max(20px, env(safe-area-inset-right)) 18px max(20px, env(safe-area-inset-left)); }
+.event-form-step-heading { margin-bottom: 16px; }
+.event-form-progress { display: flex; gap: 4px; margin-bottom: 14px; }
+.event-form-progress span { flex: 1; height: 4px; border-radius: 4px; background: var(--nodu-border); }
+.event-form-progress span[data-complete=true] { background: var(--nodu-accent); }
+.event-form-step-heading p { margin: 0 0 4px; color: var(--nodu-text-soft); font: 600 11px/1.5 ui-monospace, monospace; text-transform: uppercase; letter-spacing: .06em; }
+.event-form-step-heading h3 { margin: 0; outline: none; font-size: clamp(24px, 5vw, 28px); font-weight: 700; line-height: 1.15; letter-spacing: -.04em; }
+.event-form-wizard .event-form-label { gap: 5px; font-size: 13px; font-weight: 600; color: var(--nodu-text-soft); }
+.event-form-wizard .event-form-section, .event-form-wizard .event-form-grid { gap: 12px; }
+.event-form-wizard .event-form-project-client, .event-form-wizard .event-form-term-grid { grid-template-columns: minmax(0, 1fr); }
+.event-form-wizard .event-form-project .event-form-hint { margin-top: 5px; }
+.event-form-wizard .event-form-project-options { top: 68px; }
+.event-form-wizard .event-form-section-heading .event-form-toggle { width: 100%; }
+.event-form-wizard .event-form-term { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.event-form-wizard .event-form-term h4 { display: none; }
+.event-form-wizard .event-form-toggle { flex-direction: row-reverse; justify-content: space-between; gap: 16px; }
+.event-form-wizard .event-form-toggle input {
+  appearance: none; -webkit-appearance: none; flex: 0 0 36px; width: 36px; height: 22px; margin: 0;
+  border-radius: 20px; background: rgb(var(--nodu-text-rgb) / .2); cursor: pointer;
+}
+.event-form-wizard .event-form-toggle input::after { content: ''; display: block; width: 16px; height: 16px; margin: 3px; border-radius: 50%; background: white; }
+.event-form-wizard .event-form-toggle input:checked { background: var(--nodu-accent); }
+.event-form-wizard .event-form-toggle input:checked::after { transform: translateX(14px); }
+.event-form-wizard .event-form-contact-title { padding-top: 16px; border-top: 1px solid var(--nodu-border); }
+.event-form-segments { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; padding: 3px; border-radius: 12px; background: rgb(var(--nodu-text-rgb) / .05); }
+.event-form-segments button { border: 1px solid transparent; border-radius: 10px; color: var(--nodu-text-soft); }
+.event-form-segments button[aria-pressed=true] { border-color: var(--nodu-border); background: var(--nodu-surface); color: var(--nodu-text); font-weight: 600; }
+.event-form-wizard .event-form-footer {
+  margin: 0 max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  padding: 6px; border: 1px solid var(--nodu-border); border-radius: 18px; box-shadow: 0 4px 18px rgb(47 38 31 / .14);
+}
+.event-form-wizard .event-form-footer-actions { grid-template-columns: minmax(0, 1fr); }
+.event-form-wizard .event-form-footer .event-form-primary { display: flex; align-items: center; justify-content: center; gap: 8px; color: #2f261f; }
+.event-form-wizard .event-form-footer .event-form-error { margin: 4px 8px 8px; color: var(--nodu-error-text); }
+@media (min-width: 768px) {
+  .event-form-wizard { width: min(600px, calc(100vw - 48px)); }
+  .event-form-wizard .event-form-project-client { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

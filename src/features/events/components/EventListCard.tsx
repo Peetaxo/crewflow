@@ -2,6 +2,7 @@ import React, { useId } from 'react';
 import { Check, Copy, Trash2 } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { cs } from 'date-fns/locale';
+import { getEventTimelogApprovalMeta, type OccurrenceSchedule } from './event-occurrence-presentation';
 import type { Event, Role, Timelog } from '../../../types';
 import { getDatesBetween } from '../../../utils';
 import { buildEventScheduleDays } from '../services/event-schedule';
@@ -9,7 +10,6 @@ import { getEventDetailData } from '../services/events.service';
 import { listEventDates } from '../../timelogs/services/timelog-day-ui';
 import { Button } from '../../../components/ui/button';
 
-type EventTimelogApprovalMeta = { label: string; className: string; dotClassName: string };
 type EventListAccentStyle = React.CSSProperties & { '--event-list-accent'?: string; '--event-list-accent-border'?: string };
 export interface EventListOccurrence {
   event: Event;
@@ -27,6 +27,7 @@ export interface EventCardSelection {
 type CardDetail = Pick<ReturnType<typeof getEventDetailData>, 'timelogs' | 'crewAssignments' | 'applications' | 'contractors'>;
 interface Props {
   occurrence: EventListOccurrence;
+  compactSchedule?: OccurrenceSchedule;
   canManageEvents: boolean;
   role: Role;
   currentProfileId?: string | null;
@@ -244,58 +245,7 @@ const getEventOccurrenceTimeLabel = (event: Event, date: string, timelogs: Timel
   return 'Cas neurcen';
 };
 
-const getEventTimelogApprovalMeta = (timelogs: Timelog[]): EventTimelogApprovalMeta => {
-  if (timelogs.length === 0) {
-    return {
-      label: 'Casy nezadane',
-      className: 'border-[color:rgb(var(--nodu-text-rgb)/0.12)] bg-[color:rgb(var(--nodu-text-rgb)/0.06)] text-[color:var(--nodu-text-soft)]',
-      dotClassName: 'bg-[color:rgb(var(--nodu-text-rgb)/0.34)]',
-    };
-  }
-
-  const statuses = new Set(timelogs.map((timelog) => timelog.status));
-  const allApproved = timelogs.every((timelog) => ['approved', 'invoiced', 'paid'].includes(timelog.status));
-  if (allApproved) {
-    return {
-      label: 'Casy schvalene',
-      className: 'border-[color:var(--nodu-success-border)] bg-[color:var(--nodu-success-bg)] text-[color:var(--nodu-success-text)]',
-      dotClassName: 'bg-[color:var(--nodu-success-text)]',
-    };
-  }
-
-  if (statuses.has('rejected')) {
-    return {
-      label: 'Casy k oprave',
-      className: 'border-[color:var(--nodu-error-border)] bg-[color:var(--nodu-error-bg)] text-[color:var(--nodu-error-text)]',
-      dotClassName: 'bg-[color:var(--nodu-error-text)]',
-    };
-  }
-
-  if (statuses.has('pending_ch')) {
-    return {
-      label: 'Ceka CH',
-      className: 'border-[color:var(--nodu-warning-border)] bg-[color:var(--nodu-warning-bg)] text-[color:var(--nodu-warning-text)]',
-      dotClassName: 'bg-[#f59e0b]',
-    };
-  }
-
-  if (statuses.has('pending_coo')) {
-    return {
-      label: 'Ceka COO',
-      className: 'border-[color:var(--nodu-info-border)] bg-[color:var(--nodu-info-bg)] text-[color:var(--nodu-info-text)]',
-      dotClassName: 'bg-[#2563eb]',
-    };
-  }
-
-  return {
-    label: 'Casy rozepsane',
-    className: 'border-[color:rgb(var(--nodu-text-rgb)/0.12)] bg-[color:rgb(var(--nodu-text-rgb)/0.06)] text-[color:var(--nodu-text-soft)]',
-    dotClassName: 'bg-[color:rgb(var(--nodu-text-rgb)/0.42)]',
-  };
-};
-
-
-export default function EventListCard({ occurrence, canManageEvents, role, currentProfileId, selection, occurrenceKey, detail, crewDisplay,
+export default function EventListCard({ occurrence, compactSchedule, canManageEvents, role, currentProfileId, selection, occurrenceKey, detail, crewDisplay,
   onOpen, onDelete, onCopy, onProfile, getApplicationDraftTimes = defaultTimes, updateApplicationDraftTime = ignoreDraftTime,
   handleApplyForEvent = ignoreApplication, handleWithdrawApplication = ignoreApplication, handleRequestEventWithdrawal = ignoreApplication,
 }: Props) {
@@ -381,13 +331,13 @@ export default function EventListCard({ occurrence, canManageEvents, role, curre
           if (selection) { if (!selection.disabled) selection.onToggle(); } else onOpen?.(event);
         }
       }}
-      className={` ${selection ? 'nodu-workflow-card' : ''} ${selection?.checked ? 'nodu-workflow-card--checked' : ''} ${selection?.disabled ? 'nodu-workflow-card--disabled' : ''} relative cursor-pointer overflow-hidden rounded-[28px] border transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:rgb(var(--nodu-accent-rgb)/0.22)] ${
+      className={`${compactSchedule ? 'nodu-agenda-card' : ''} ${selection ? 'nodu-workflow-card' : ''} ${selection?.checked ? 'nodu-workflow-card--checked' : ''} ${selection?.disabled ? 'nodu-workflow-card--disabled' : ''} relative cursor-pointer overflow-hidden rounded-[28px] border transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:rgb(var(--nodu-accent-rgb)/0.22)] ${
         isContinuationOccurrence
           ? `${continuationBorderClass} bg-[color:rgb(var(--nodu-text-rgb)/0.035)] shadow-none hover:shadow-[0_12px_28px_rgba(47,38,31,0.06)]`
           : `${listBorderClass} bg-[color:rgb(var(--nodu-surface-rgb)/0.98)] shadow-[0_18px_42px_rgba(47,38,31,0.08)] hover:shadow-[0_22px_48px_rgba(47,38,31,0.12)]`
       }`}
     >
-      {shouldShowMultiDayAccent && (
+      {shouldShowMultiDayAccent && !compactSchedule && (
         <span
           data-testid="event-list-accent"
           aria-hidden="true"
@@ -407,9 +357,20 @@ export default function EventListCard({ occurrence, canManageEvents, role, curre
           <Trash2 size={16} />
         </button>
       )}
-      <div className="border-b border-[color:rgb(var(--nodu-text-rgb)/0.08)] p-4">
+      <div className={compactSchedule ? 'nodu-agenda-card__content' : "border-b border-[color:rgb(var(--nodu-text-rgb)/0.08)] p-4"}>
         <div className="grid gap-4 pr-10 md:grid-cols-[minmax(0,1fr)_minmax(280px,0.92fr)]">
-          <div className="min-w-0">
+          {compactSchedule ? <div className="nodu-agenda-card__main">
+            <div className="nodu-agenda-card__clock" aria-label="Čas směny">
+              {compactSchedule.times.length ? compactSchedule.times.map(({ from, to }, index) => (
+                <div key={index}><strong>{from || '–'}</strong><small>{to || '–'}</small></div>
+              )) : <span>Čas neurčen</span>}
+            </div>
+            <div className="min-w-0">
+              <span className="nodu-agenda-job">{event.job}</span>
+              <h3>{event.name}</h3>
+              <p>{[compactSchedule.phase, event.client].filter(Boolean).join(' · ')}</p>
+            </div>
+          </div> : <div className="min-w-0">
             <div className="mb-2 flex items-center gap-2">
               <span className="jn nodu-job-badge px-2 py-0.5 text-[13px] font-semibold">{event.job}</span>
               {canManageEvents && (
@@ -439,7 +400,7 @@ export default function EventListCard({ occurrence, canManageEvents, role, curre
                 {formatSingleDayOccurrenceMeta(occurrenceDate, getEventOccurrenceTimeLabel(event, occurrenceDate, eventTimelogs), event.client)}
               </div>
             )}
-          </div>
+          </div>}
 
           <div className="hidden min-h-[72px] border-l border-[color:rgb(var(--nodu-text-rgb)/0.1)] pl-6 md:block">
             {(assignedCrew.length > 0 || visiblePendingApplications.length > 0 || visibleWithdrawalRequests.length > 0) && (
@@ -493,8 +454,11 @@ export default function EventListCard({ occurrence, canManageEvents, role, curre
           </div>
         </div>
       </div>
-      <div className="flex items-center gap-5 px-4 py-3">
-        <div>
+      <div className={compactSchedule ? 'nodu-agenda-card__foot' : 'flex items-center gap-5 px-4 py-3'}>
+        {compactSchedule ? <>
+          {canManageEvents && <span className={`nodu-agenda-status ${approvalMeta.className}`}>{approvalMeta.label}</span>}
+          <strong>{event.filled}/{event.needed} crew</strong>
+        </> : <div>
           <div className="mb-1 text-[10px] uppercase tracking-wider text-[color:var(--nodu-text-soft)]">Crew obsazeni</div>
           <div className="flex items-center gap-2">
             <div className="h-1 w-20 overflow-hidden rounded-full bg-[color:rgb(var(--nodu-text-rgb)/0.08)]">
@@ -505,11 +469,11 @@ export default function EventListCard({ occurrence, canManageEvents, role, curre
             </div>
             <span className="text-xs font-semibold text-[color:var(--nodu-text)]">{event.filled}/{event.needed}</span>
           </div>
-        </div>
-        {!selection && <div className="ml-auto flex gap-2">
+        </div>}
+        {!selection && <div className="ml-auto flex flex-wrap justify-end gap-2">
           {canManageEvents && !selection && (
             <Button
-              aria-label="Kopirovat akci na jiny den"
+              aria-label="Kopírovat akci na jiný den"
               onClick={(clickEvent) => {
                 clickEvent.stopPropagation();
                 onCopy?.(event);
@@ -519,7 +483,7 @@ export default function EventListCard({ occurrence, canManageEvents, role, curre
               className="text-[11px]"
             >
               <Copy size={13} />
-              Kopirovat
+              Kopírovat
             </Button>
           )}
           {role === 'crew' && !isMeAssigned && !hasMyPendingApplication && canApplyToEvent && (

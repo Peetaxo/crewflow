@@ -1,4 +1,5 @@
 import type { Timelog, TimelogApproval, TimelogStatus } from '../../types';
+import { canEditTimelog, correctionReviewStatus } from '../timelogs/services/timelog-permissions';
 import { normalizeMealSelection } from '../../utils';
 import { createStableDraftUuid } from '../stable-draft-identity';
 import { assertTimelogComplete } from '../timelogs/services/timelog-validation';
@@ -104,8 +105,8 @@ export function createLocalShiftBatchExecutor(deps: Dependencies) {
       if (!bound(currentRound.contractorProfileId, currentRound.contractorUserId)) denied();
       const allowed = currentRound.status === 'pending_ch' && scope.role === 'crewhead'
         ? ['handoff', 'correct', 'return'] : currentRound.status === 'pending_coo' && scope.role === 'coo'
-          ? ['approve', 'return'] : currentRound.status === 'pending_crew_confirmation' && scope.role === 'crew'
-            && profileId === currentRound.contractorProfileId && scope.userId === currentRound.contractorUserId ? ['confirm'] : [];
+          ? ['approve', 'return', 'correct'] : currentRound.status === 'pending_crew_confirmation' && scope.role === 'crew'
+            && profileId === currentRound.contractorProfileId && scope.userId === currentRound.contractorUserId ? ['confirm', 'dispute'] : [];
       if (!allowed.includes(command.action)) denied();
       if (command.affectedEventId !== null && !currentRound.eventIds.includes(command.affectedEventId)) invalid();
     } else {
@@ -167,7 +168,7 @@ export function createLocalShiftBatchExecutor(deps: Dependencies) {
       const approval = approvals[0];
       return { id: report.supabaseId!, event_id: report.eventSupabaseId!, contractor_id: report.contractorProfileId!,
         status: report.status, updated_at: report.updatedAt!, km: report.km, note: report.note, review_note: report.reviewNote ?? null,
-        crew_confirmation_snapshot: meta.snapshot, submitted_at: meta.submittedAt, approved_at: meta.approvedAt,
+        crew_confirmation_snapshot: meta.snapshot, crew_disputed_at: report.crewDisputedAt ?? null, submitted_at: meta.submittedAt, approved_at: meta.approvedAt,
         days: report.days.map((d) => { const meals = normalizeMealSelection(d); return {
           id: d.id!, date: d.d, time_from: d.f, time_to: d.t, day_type: d.type, note: d.note ?? '', meal: meals[0] ?? null, meals,
         }; }), approval: approval ? { id: approval.id, approval_round_id: approval.approvalRoundId, status: approval.status,
@@ -181,7 +182,18 @@ export function createLocalShiftBatchExecutor(deps: Dependencies) {
     let approver: { profileId: string; userId: string } | undefined;
     if (command.kind === 'submit') nextStatus = 'pending_ch';
     if (command.kind === 'transition') {
-      nextStatus = ({ handoff: 'pending_coo', correct: 'pending_crew_confirmation', confirm: 'pending_ch',
+      if ((command.action === 'handoff' || command.action === 'approve') && selected.some(t => t.crewDisputedAt)) denied('Výkaz čeká na dořešení nesouhlasu crew.');
+      if (command.action === 'correct' && scope.role === 'coo'
+        && selected.some(report => !canEditTimelog(report, 'coo', profileId, data.events.find(e => e.supabaseId === report.eventSupabaseId)))) denied();
+      if (command.action === 'correct' && writes?.some(write => {
+        const original = selected.find(t => t.supabaseId === write.id);
+        return !original || original.note !== write.note || original.days.some(day => day.note
+          && !write.days.some(next => next.id === day.id && next.note === day.note))
+          || write.days.some(day => day.note !== (original.days.find(old => old.id === day.id)?.note ?? ''));
+      })) denied('Původní poznámky crew musí zůstat ve výkazu.');
+      if ((command.action === 'confirm' || command.action === 'dispute')
+        && selected.some(t => correctionReviewStatus(t) !== (command.confirmationTarget ?? 'pending_ch'))) throw shiftWorkflowConflict();
+      nextStatus = ({ handoff: 'pending_coo', correct: 'pending_crew_confirmation', confirm: command.confirmationTarget ?? 'pending_ch', dispute: command.confirmationTarget ?? 'pending_ch',
         approve: 'approved', return: 'rejected' } as const)[command.action];
       if (command.action === 'handoff') {
         const configured = selected.map((t) => {
@@ -221,7 +233,7 @@ export function createLocalShiftBatchExecutor(deps: Dependencies) {
       let next = { ...applyWrite(report, writes?.find((t) => t.id === report.supabaseId)), updatedAt: now, status: nextStatus ?? report.status };
       if (command.kind === 'submit') {
         meta.submittedAt = now; meta.approvedAt = null; meta.snapshot = null;
-        next = { ...next, reviewNote: undefined, crewConfirmationSnapshot: null };
+        next = { ...next, reviewNote: undefined, crewDisputedAt: undefined, crewConfirmationSnapshot: null };
       }
       if (command.kind === 'transition') {
         if (command.action === 'correct') {
@@ -230,13 +242,16 @@ export function createLocalShiftBatchExecutor(deps: Dependencies) {
           next.crewConfirmationSnapshot = mapTimelogConfirmationSnapshot(before, { id: report.supabaseId!, event_id: report.eventSupabaseId!,
             contractor_id: report.contractorProfileId!, updated_at: now });
         }
+        if (command.action === 'dispute') next.crewDisputedAt = now;
+        if (['confirm', 'correct', 'return'].includes(command.action)) next.crewDisputedAt = undefined;
         if (command.action === 'correct' || command.action === 'return') next.reviewNote = command.note.trim();
+        if (command.action === 'dispute') next.reviewNote = [report.reviewNote, 'Crew: ' + command.note.trim()].filter(Boolean).join('\n');
         if (approver) {
           const approval: TimelogApproval = { id: createStableDraftUuid(), approvalRoundId: createStableDraftUuid(), timelogId: report.supabaseId!,
             approverProfileId: approver.profileId, approverUserId: approver.userId, requestedByProfileId: profileId!, requestedByUserId: scope.userId!,
             status: 'pending', requestedAt: now, resolvedAt: null, supersededAt: null, note: '', updatedAt: now };
           next.approvals = [...(report.approvals ?? []).map((a) => a.supersededAt === null ? { ...a, supersededAt: now, updatedAt: now } : a), approval];
-        } else if (currentRound!.status === 'pending_coo') {
+        } else if (currentRound!.status === 'pending_coo' && command.action !== 'correct') {
           next.approvals = (report.approvals ?? []).map((a) => a.supersededAt === null ? { ...a,
             status: command.action === 'approve' ? 'approved' : 'returned', resolvedAt: now, updatedAt: now, note: command.note.trim() } : a);
           if (command.action === 'approve') { meta.approvedAt = now; next.reviewNote = undefined; }
@@ -249,7 +264,10 @@ export function createLocalShiftBatchExecutor(deps: Dependencies) {
     });
     if (command.kind === 'submit') complete(updated);
     let nextRound = currentRound ? { ...currentRound, status: nextStatus ?? currentRound.status, updatedAt: now } as LocalShiftRound : undefined;
-    if (nextRound && command.kind === 'transition' && ['correct', 'return'].includes(command.action)) nextRound.note = command.note.trim();
+    if (nextRound && command.kind === 'transition') {
+      if (command.action === 'dispute') nextRound.note = [currentRound?.note, 'Crew: ' + command.note.trim()].filter(Boolean).join('\n');
+      if (command.action === 'correct' || command.action === 'return') nextRound.note = command.note.trim();
+    }
     if (command.kind === 'submit') {
       const order = deps.getWorkflows().find((w) => w.id === command.workflowId)?.eventIds ?? [command.anchorEventId];
       const ordered = [...selected].sort((a, b) => order.indexOf(a.eventSupabaseId!) - order.indexOf(b.eventSupabaseId!));

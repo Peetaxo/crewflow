@@ -62,6 +62,7 @@ describe('EventEditModal', () => {
       />,
     );
 
+    await waitFor(() => expect(screen.getByLabelText('Vybrat kontakt')).toBeEnabled());
     const clientSelect = screen.getByLabelText('Klient / Firma') as HTMLSelectElement;
 
     expect(clientSelect.value).toBe('NextLevel s.r.o.');
@@ -105,6 +106,7 @@ describe('EventEditModal', () => {
       />,
     );
 
+    await waitFor(() => expect(screen.getByLabelText('Vybrat kontakt')).toBeEnabled());
     expect(screen.getByText('Adresa')).toBeInTheDocument();
     expect(screen.queryByText('Mesto')).not.toBeInTheDocument();
 
@@ -166,6 +168,7 @@ describe('EventEditModal', () => {
       />,
     );
 
+    await waitFor(() => expect(screen.getByLabelText('Vybrat kontakt')).toBeEnabled());
     expect(screen.getByTestId('event-map-preview')).toHaveAttribute('data-lat', '50.0929');
     expect(screen.getByTestId('event-map-preview')).toHaveAttribute('data-lng', '14.4502');
     fireEvent.click(screen.getByRole('button', { name: 'Vybrat na mapě' }));

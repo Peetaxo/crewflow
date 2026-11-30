@@ -8,7 +8,7 @@ vi.mock('../features/shift-workflows/useSharedApprovals', () => ({ useSharedAppr
   cards: () => null, ready: true, identityKey: authMockState.currentProfileId, reviewSelection: () => false,
   inboxFor: (reports: Timelog[]) => {
     if (sharedMockState.group) {
-      const rounds = sharedMockState.group.canAct ? [sharedMockState.group] : [];
+      const rounds = sharedMockState.group.canAct ? [{ ...sharedMockState.group, complete: false, timelogs: reports }] : [];
       return { rounds, legacy: [], count: rounds.length };
     }
     return getApprovalInbox(reports, reports, [], {
@@ -32,6 +32,10 @@ const mockAppContext = {
   setTimelogFilter: vi.fn(),
   setSelectedEventId: vi.fn(),
   setEventTab: vi.fn(),
+  setEventsViewMode: vi.fn(),
+  setEventsFilter: vi.fn(),
+  setApprovalEventId: vi.fn(),
+  setEventListDate: vi.fn(),
   setEditingTimelog: vi.fn(),
 };
 
@@ -43,6 +47,7 @@ const mockEvents = [
   {
     id: 101,
     name: 'Nodu pilot Prague',
+    contactProfileId: 'profile-current',
     job: 'JOB-101',
     startDate: '2026-12-28',
     endDate: '2026-12-29',
@@ -75,8 +80,8 @@ const defaultMockTimelogs = [
   },
 ];
 const mockTimelogsState: { timelogs: (typeof defaultMockTimelogs[number] & {
-  supabaseId?: string; updatedAt?: string;
-  approvals?: Pick<TimelogApproval, 'status' | 'supersededAt' | 'approverProfileId'>[];
+  supabaseId?: string; updatedAt?: string; approvedAt?: string;
+  approvals?: (Pick<TimelogApproval, 'status' | 'supersededAt' | 'approverProfileId'> & { requestedAt?: string })[];
 })[] } = { timelogs: [...defaultMockTimelogs] };
 
 const mockReceipts = [
@@ -179,6 +184,37 @@ describe('DashboardView', () => {
     authMockState.currentProfileId = 'profile-current';
     mockTimelogsState.timelogs = [...defaultMockTimelogs];
     sharedMockState.group = null;
+  });
+
+  it('opens the nearest actual day of an ongoing event and shows staffing for each event this week', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 29, 12));
+    mobileMockState.isMobile = true;
+    render(<DashboardView />);
+    fireEvent.click(screen.getByRole('button', { name: /Zobrazit.*akci.*úterý/i }));
+    expect(mockAppContext.setEventListDate).toHaveBeenCalledWith('2026-12-29');
+    expect(mockAppContext.setEventsViewMode).toHaveBeenCalledWith('list');
+    expect(mockAppContext.setCurrentTab).toHaveBeenCalledWith('events');
+    const staffing = screen.getByRole('region', { name: 'Obsazení tento týden' });
+    const eventRow = within(staffing).getByRole('button', { name: /Nodu pilot Prague/ });
+    expect(eventRow).toHaveTextContent('2 volná místa');
+    expect(eventRow).toHaveTextContent('6 / 8');
+  });
+
+  it('links a late report to its own approval event and excludes an unrelated COO report', () => {
+    mockAppContext.role = 'coo'; mobileMockState.isMobile = true;
+    const assigned = { status: 'pending' as const, supersededAt: null, approverProfileId: 'profile-current' };
+    mockTimelogsState.timelogs = [
+      { ...defaultMockTimelogs[0], id: 41, status: 'approved', approvedAt: '2026-12-29T08:00:00Z', approvals: [{ ...assigned, status: 'approved' }] },
+      { ...defaultMockTimelogs[0], id: 42, status: 'pending_coo', approvals: [{ ...assigned, requestedAt: '2026-12-29T10:00:00Z' }] },
+      { ...defaultMockTimelogs[0], id: 43, eid: 102, status: 'pending_coo', approvals: [{ ...assigned, approverProfileId: 'other' }] },
+    ];
+    render(<DashboardView />);
+    const hero = screen.getByRole('region', { name: 'Rychlý stav' });
+    expect(within(hero).getByText('1 výkaz')).toBeInTheDocument();
+    fireEvent.click(within(hero).getByRole('button', { name: /nově.*Nodu pilot Prague/i }));
+    expect(mockAppContext.setCurrentTab).toHaveBeenCalledWith('timelogs');
+    expect(mockAppContext.setApprovalEventId).toHaveBeenCalledWith(101);
   });
 
   const monthlyCases = [
@@ -408,6 +444,8 @@ describe('DashboardView', () => {
   });
 
   it('renders a mobile management overview focused on CH and COO actions', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 28, 12));
     mobileMockState.isMobile = true;
     const queryClient = new QueryClient();
     const { container } = render(
@@ -420,10 +458,10 @@ describe('DashboardView', () => {
     expect(screen.getByRole('heading', { name: 'Přehled' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Dashboard' })).not.toBeInTheDocument();
     expect(screen.getByText('1 výkaz')).toBeInTheDocument();
-    expect(screen.getByText('2 volná místa')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Obsazení tento týden' })).toHaveTextContent('2 volná místa');
     expect(screen.getByRole('button', { name: /Otevřít schvalování/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Otevřít akce/i })).toBeInTheDocument();
-    const upcomingSection = screen.getByRole('heading', { name: 'Nejbližší akce' }).closest('section');
+    expect(screen.getByRole('button', { name: /Zobrazit akci/i })).toBeInTheDocument();
+    const upcomingSection = screen.getByRole('region', { name: 'Nejbližší akce' });
     expect(within(upcomingSection as HTMLElement).getByRole('button', { name: /Nodu pilot Prague/i })).toBeInTheDocument();
   });
 
@@ -447,7 +485,8 @@ describe('DashboardView', () => {
       </QueryClientProvider>,
     );
 
-    const applicationsSection = screen.getByRole('heading', { name: 'Přihlášky crew' }).closest('section');
+    fireEvent.click(screen.getByText('Přihlášky crew', { selector: 'summary' }));
+    const applicationsSection = screen.getByRole('region', { name: 'Přihlášky crew' });
     const applicationRow = within(applicationsSection as HTMLElement).getByRole('button', { name: /Jana Svobodova/i });
 
     expect(applicationsSection).not.toBeNull();
@@ -469,6 +508,7 @@ describe('DashboardView', () => {
     mobileMockState.isMobile = true;
     mockTimelogsState.timelogs = [{ ...defaultMockTimelogs[0], status: 'pending_crew_confirmation' }];
     render(<DashboardView />);
+    fireEvent.click(screen.getByText('Rozpracované položky', { selector: 'summary' }));
     fireEvent.click(screen.getByRole('button', { name: 'Zobrazit' }));
     expect(mockAppContext.setCurrentTab).toHaveBeenCalledExactlyOnceWith('timelogs');
     expect(mockAppContext.setTimelogFilter).toHaveBeenCalledExactlyOnceWith('pending_crew_confirmation');
@@ -484,6 +524,7 @@ describe('DashboardView', () => {
       </QueryClientProvider>,
     );
 
+    fireEvent.click(screen.getByText('Rozpracované položky', { selector: 'summary' }));
     const incompleteSection = screen.getByRole('heading', { name: 'Rozpracované' }).closest('section');
 
     expect(incompleteSection).not.toBeNull();

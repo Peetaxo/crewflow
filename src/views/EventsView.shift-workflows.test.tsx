@@ -102,7 +102,7 @@ describe('shared workflow route in Akce', () => {
     fireEvent.keyDown(screen.getByRole('checkbox', { name: /Přípravy · JOB/ }), { key: ' ' });
     expect(screen.getByText('Vybráno: 1')).toBeInTheDocument();
     expect(screen.queryByTitle('Smazat akci')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Kopirovat/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Kopírovat/ })).not.toBeInTheDocument();
     expect(state.setSelected).not.toHaveBeenCalled(); expect(state.setDelete).not.toHaveBeenCalled(); expect(state.setProfile).not.toHaveBeenCalled();
   });
   it('retains hidden selection through global search, date jump and summary back without changing ordinary filters', async () => {

@@ -10,6 +10,7 @@ import { SharedApprovalCard } from './SharedApprovalCard';
 import { readShiftRoundHistory, type ShiftRoundAction } from './shift-round-history';
 import { compareShiftWorkflowTimestamps } from './shift-workflow-time';
 
+import { canReviewEventReport } from '../timelogs/services/timelog-permissions';
 import { getApprovalGroups, getApprovalInbox, localCanonicalReport } from './approval-inbox';
 
 /** All list surfaces share membership, presentation and the same global editor. */
@@ -28,21 +29,36 @@ export function useSharedApprovals(timelogs: Timelog[], events: Event[], contrac
   })) : contractors, [contractors, local]);
   const snapshot = workflows.ready ? workflows.query.data : undefined;
   const reviewReady = Boolean(snapshot) && !workflows.query.isError;
-  const historyKey = JSON.stringify([workflows.scopeKey, snapshot?.rounds.map((round) => [round.id, round.updatedAt])]);
+  const allowedRounds = useMemo(() => {
+    if (workflows.scope.role !== 'coo') return new Set(snapshot?.rounds.map(round => round.id));
+    const byId = new Map(canonical.map(report => [report.supabaseId, report]));
+    const byEvent = new Map(canonicalEvents.map(event => [event.supabaseId, event]));
+    const profile = workflows.scope.profileId;
+    const approvalProfile = local && profile ? localShiftWorkflowId('profile', profile) : profile;
+    return new Set(snapshot?.rounds.filter(round => round.timelogIds.every(id => {
+      const report = byId.get(id);
+      return report && canReviewEventReport(report, byEvent.get(report.eventSupabaseId), profile, false, approvalProfile);
+    })).map(round => round.id));
+  }, [workflows.scope.role, workflows.scope.profileId, snapshot, canonical, canonicalEvents, local]);
+  const historyKey = JSON.stringify([workflows.scopeKey, snapshot?.rounds.filter(round => allowedRounds.has(round.id)).map((round) => [round.id, round.updatedAt])]);
+  const historyIds = JSON.stringify([...allowedRounds]);
   const [history, setHistory] = useState<{ key: string; actions: ShiftRoundAction[]; error?: string } | null>(null);
   useEffect(() => {
     if (!workflows.ready || !snapshot) return;
     const controller = new AbortController();
     let active = true;
-    void readShiftRoundHistory(workflows.scope, snapshot.rounds.map((round) => round.id), controller.signal).then(
+    void readShiftRoundHistory(workflows.scope, JSON.parse(historyIds) as string[], controller.signal).then(
       (actions) => { if (active) setHistory({ key: historyKey, actions }); },
       () => { if (active) setHistory({ key: historyKey, actions: [], error: 'Historie schvalování není dostupná.' }); },
     );
     return () => { active = false; controller.abort(); };
-  }, [historyKey, snapshot, workflows.ready, workflows.scope]);
+  }, [historyKey, snapshot, workflows.ready, workflows.scope, historyIds]);
 
   const scope = local ? { ...workflows.scope, role } : workflows.scope;
-  const groupsFor = (visible: Timelog[]) => getApprovalGroups(visible, allTimelogs, snapshot?.rounds ?? [], scope);
+  const groupsFor = (visible: Timelog[]) => {
+    const groups = getApprovalGroups(visible, allTimelogs, snapshot?.rounds ?? [], scope);
+    return { ...groups, rounds: groups.rounds.filter(group => allowedRounds.has(group.round.id)) };
+  };
   const inboxFor = (visible: Timelog[]) => getApprovalInbox(visible, allTimelogs, reviewReady ? snapshot?.rounds : undefined, scope);
   const legacyOnly = (visible: Timelog[]) => snapshot ? groupsFor(visible).legacy : [];
   const cards = (visible: Timelog[], rounds = groupsFor(visible).rounds, eventAction?: (event: Event) => React.ReactNode) => <>
@@ -50,7 +66,7 @@ export function useSharedApprovals(timelogs: Timelog[], events: Event[], contrac
       ? 'Společné výkazy se nepodařilo načíst. Obnovte data před rozhodnutím.'
       : 'Načítám společné výkazy…'}</p>}
     {rounds.map((group) => {
-      const relatedRoundIds = new Set(snapshot?.rounds.filter((round) => round.contractorProfileId === group.round.contractorProfileId
+      const relatedRoundIds = new Set(snapshot?.rounds.filter((round) => allowedRounds.has(round.id) && round.contractorProfileId === group.round.contractorProfileId
         && compareShiftWorkflowTimestamps(round.updatedAt, group.round.updatedAt) <= 0 && (round.id === group.round.id
           || (group.round.workflowId !== null && round.workflowId === group.round.workflowId)
           || round.timelogIds.some((id) => group.round.timelogIds.includes(id))
@@ -79,6 +95,10 @@ export function useSharedApprovals(timelogs: Timelog[], events: Event[], contrac
       if (matches.length !== 1) throw new Error('Identita výkazu se změnila. Obnovte data.');
       return matches[0];
     });
+    if (scope.role === 'coo' && snapshot.rounds.some(round => !allowedRounds.has(round.id)
+      && selected.some(report => round.timelogIds.includes(report.supabaseId!)))) {
+      throw new Error('Tento společný výkaz patří jinému schvalovateli.');
+    }
     let target = selectShiftReviewTarget(selected.map((report) => report.id), canonical, snapshot);
     if (!target && selected.some((report, index) => report.id !== ids[index])) {
       if (selected.length !== 1) throw new Error('Výběr výkazů se změnil. Otevřete je jednotlivě.');

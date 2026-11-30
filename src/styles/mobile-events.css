@@ -1466,3 +1466,584 @@ button.nodu-mobile-event-info-row:focus-visible {
     white-space: nowrap;
   }
 }
+
+/* The day heading sticks inside its own section so the next date replaces it. */
+
+.nodu-agenda-day {
+  padding-bottom: .85rem;
+}
+
+.nodu-agenda-day:last-child:not(:first-child) {
+  min-height: calc(100dvh - 8rem);
+}
+
+.nodu-agenda-day__heading {
+  position: sticky;
+  top: env(safe-area-inset-top, 0px);
+  z-index: 4;
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto minmax(0,1fr);
+  align-items: center;
+  gap: .6rem;
+  min-height: 2.5rem;
+  background: var(--nodu-paper);
+}
+
+.nodu-agenda-day__date {
+  font-size: .88rem;
+  font-weight: 675;
+  text-align: center;
+}
+
+.nodu-agenda-day__date::first-letter, .nodu-shift-date::first-letter {
+  text-transform: uppercase;
+}
+
+.nodu-agenda-day__count {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: .35rem;
+  color: var(--nodu-text-soft);
+  font-size: .66rem;
+  white-space: nowrap;
+}
+
+.nodu-agenda-day__count::before {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--nodu-border);
+}
+
+.nodu-agenda-day > .grid {
+  gap: .55rem;
+}
+
+.nodu-agenda-card {
+  padding: .63rem .7rem .38rem;
+  border: 1px solid var(--nodu-border);
+  border-radius: .83rem;
+  background: var(--nodu-paper);
+  box-shadow: 0 3px 10px rgb(var(--nodu-text-rgb) / .045);
+}
+
+.nodu-agenda-card.nodu-workflow-card--checked {
+  border-color: var(--nodu-accent);
+  box-shadow: 0 0 0 1px var(--nodu-accent);
+}
+
+.nodu-agenda-card__main {
+  display: grid;
+  grid-template-columns: 3.35rem minmax(0,1fr);
+  gap: .6rem;
+  align-items: start;
+}
+
+.nodu-agenda-card__main h3 {
+  margin: .15rem 0;
+  font-size: 1rem;
+  font-weight: 665;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.nodu-agenda-card__main p, .nodu-agenda-card__clock small {
+  color: var(--nodu-text-soft);
+  font-size: .71rem;
+}
+
+.nodu-agenda-card__clock {
+  display: grid;
+  gap: .3rem;
+  border-right: 2px solid rgb(var(--nodu-accent-rgb) / .45);
+  font-variant-numeric: tabular-nums;
+}
+
+.nodu-agenda-card__clock strong, .nodu-agenda-card__clock small {
+  display: block;
+  line-height: 1.35;
+}
+
+.nodu-agenda-card__clock strong {
+  font-weight: 700;
+  font-size: .94rem;
+}
+
+.nodu-agenda-card__clock > span {
+  color: var(--nodu-text-soft);
+  font-size: .69rem;
+}
+
+.nodu-agenda-job {
+  font: 720 .78rem/1.3 ui-monospace, SFMono-Regular, monospace;
+  letter-spacing: .045em;
+  color: color-mix(in srgb, var(--nodu-accent) 49%, var(--nodu-text));
+}
+
+.nodu-agenda-status {
+  display: inline-flex;
+  align-items: center;
+  border-width: 1px;
+  border-style: solid;
+  border-radius: .46rem;
+  padding: .15rem .4rem;
+  font-size: .66rem;
+  line-height: 1.35;
+  font-weight: 650;
+}
+
+.nodu-agenda-card__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .35rem;
+  margin-top: .52rem;
+  padding-top: .3rem;
+  border-top: 1px solid var(--nodu-border);
+  min-height: 1.95rem;
+}
+
+.nodu-agenda-card__foot > strong {
+  font-size: .7rem;
+}
+
+.nodu-agenda-card__foot button {
+  min-height: 1.95rem;
+  height: auto;
+  padding: .22rem .55rem;
+  font-size: .71rem;
+}
+
+.nodu-agenda-card > button[title] {
+  right: .35rem;
+  top: .25rem;
+  width: 2.4rem;
+  height: 2.4rem;
+  display: grid;
+  place-items: center;
+}
+
+.nodu-agenda-card .nodu-workflow-card__check {
+  right: .63rem;
+  top: .5rem;
+}
+
+.nodu-mobile-events-header {
+  justify-content: flex-end;
+  gap: .4rem;
+  padding: 0 0 .4rem;
+  border-bottom: 1px solid var(--nodu-border);
+}
+
+.nodu-mobile-events-header__title {
+  margin-right: auto;
+  display: flex;
+  align-items: center;
+  gap: .48rem;
+  font-size: 1.25rem;
+  letter-spacing: -.035em;
+}
+
+.nodu-mobile-events-header__title img {
+  width: 1.55rem;
+  height: 1.55rem;
+}
+
+.nodu-mobile-events-header > button {
+  position: static;
+  display: grid;
+  place-items: center;
+  transform: none;
+  width: 2.65rem;
+  height: 2.65rem;
+  margin: 0;
+  border-radius: .8rem;
+  box-shadow: none;
+}
+
+.nodu-mobile-event-swipe-surface {
+  display: flex;
+  flex-direction: column;
+  background: var(--nodu-paper);
+}
+
+.nodu-mobile-event-topbar {
+  box-sizing: content-box;
+  min-height: 3rem;
+  flex: none;
+  border-bottom: 1px solid var(--nodu-border);
+  padding: env(safe-area-inset-top,0px) max(1rem,env(safe-area-inset-right)) 0 max(1rem,env(safe-area-inset-left));
+}
+
+.nodu-mobile-event-back, .nodu-shift-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  min-height: 2.65rem;
+  font-size: .82rem;
+  font-weight: 650;
+}
+
+.nodu-mobile-event-back {
+  width: auto;
+  height: auto;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.nodu-shift-edit {
+  color: color-mix(in srgb, var(--nodu-accent) 49%, var(--nodu-text));
+}
+
+.nodu-shift-context {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: .8rem;
+  font-weight: 620;
+}
+
+.nodu-mobile-event-scroll {
+  height: auto;
+  flex: 1;
+  min-height: 0;
+  gap: 1.1rem;
+  padding-top: 1.25rem;
+}
+
+.nodu-mobile-event-hero {
+  border: 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.nodu-mobile-event-hero h1 {
+  font-size: 1.92rem;
+  line-height: 1.12;
+  letter-spacing: -.045em;
+  font-weight: 720;
+  margin: .52rem 0 .22rem;
+}
+
+.nodu-mobile-event-hero p {
+  color: var(--nodu-text-soft);
+  font-size: .88rem;
+}
+
+.nodu-mobile-event-participation-chip {
+  min-height: 0;
+  padding: .18rem .45rem;
+  border-radius: .45rem;
+  font-size: .69rem;
+}
+
+.nodu-shift-summary {
+  display: flex;
+  align-items: stretch;
+  gap: .75rem;
+  padding: .8rem .9rem;
+  border: 1px solid var(--nodu-border);
+  border-radius: 1rem;
+  background: var(--nodu-paper-strong);
+}
+
+.nodu-shift-summary__time {
+  display: grid;
+  align-content: center;
+  gap: .2rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.nodu-shift-date {
+  display: flex;
+  align-items: center;
+  gap: .38rem;
+  color: var(--nodu-text-soft);
+  font-size: .77rem;
+  font-weight: 600;
+}
+
+.nodu-shift-summary__time > strong {
+  font-size: 1.35rem;
+  font-weight: 680;
+  line-height: 1.23;
+  letter-spacing: -.035em;
+  font-variant-numeric: tabular-nums;
+}
+
+.nodu-shift-summary__crew {
+  display: grid;
+  gap: .26rem;
+  align-content: center;
+  min-width: 6rem;
+  border-left: 1px solid var(--nodu-border);
+  padding: .12rem 0 .12rem .75rem;
+  text-align: left;
+}
+
+.nodu-shift-summary__crew > span:first-child, .nodu-shift-open-spots {
+  display: flex;
+  align-items: center;
+  gap: .36rem;
+  font-size: .75rem;
+  color: var(--nodu-text-soft);
+}
+
+.nodu-shift-summary__crew strong {
+  font-size: .94rem;
+  font-weight: 680;
+}
+
+.nodu-shift-capacity-track {
+  height: .25rem;
+  width: 100%;
+  display: block;
+  border-radius: .15rem;
+  background: linear-gradient(to right, #84a58d var(--capacity), #eda25b var(--capacity));
+  mask-image: repeating-linear-gradient(to right, black 0 calc(100% / var(--places) - 2px), transparent calc(100% / var(--places) - 2px) calc(100% / var(--places)));
+}
+
+.nodu-shift-open-spots {
+  margin: .15rem 0 .65rem;
+}
+
+.nodu-shift-open-spots .nodu-shift-capacity-track {
+  width: 4.7rem;
+}
+
+.nodu-mobile-event-scroll .nodu-mobile-event-section {
+  padding: 0;
+  border: none;
+  background: none;
+}
+
+.nodu-mobile-event-scroll .nodu-mobile-event-section h2 {
+  margin: 0 0 .5rem;
+  font-size: 1.06rem;
+  line-height: 1.3;
+  letter-spacing: -.024em;
+  font-weight: 680;
+}
+
+.nodu-mobile-event-scroll .nodu-mobile-event-section-heading {
+  margin: 0;
+}
+
+.nodu-mobile-event-scroll .nodu-mobile-event-capacity-chip {
+  background: none;
+  border: 0;
+  color: var(--nodu-text-soft);
+  font-size: .73rem;
+}
+
+.nodu-mobile-event-info-card, .nodu-shift-instructions, .nodu-mobile-event-crew-list {
+  border: 1px solid var(--nodu-border);
+  border-radius: .95rem;
+  background: var(--nodu-paper);
+  overflow: hidden;
+}
+
+.nodu-mobile-event-info-row {
+  padding: .6rem .8rem;
+  min-height: 3.25rem;
+  gap: .58rem;
+}
+
+.nodu-mobile-event-info-row > svg {
+  width: 1.85rem;
+  height: 1.85rem;
+  padding: .41rem;
+  border-radius: .48rem;
+  color: var(--nodu-text-soft);
+  background: var(--nodu-paper-strong);
+}
+
+.nodu-mobile-event-info-row .nodu-mobile-event-info-label {
+  font-size: .7rem;
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 500;
+}
+
+.nodu-mobile-event-scroll .nodu-mobile-event-info-row p {
+  color: var(--nodu-text);
+  font-size: .86rem;
+  font-weight: 580;
+}
+
+.nodu-shift-location {
+  grid-template-columns: 2.1rem minmax(0,1fr) 5.6rem;
+}
+
+.nodu-shift-location .nodu-event-map-preview {
+  width: 100%;
+  height: 4.1rem;
+  min-height: 0;
+  border-radius: .55rem;
+  padding: 0;
+}
+
+.nodu-shift-location .nodu-event-map-preview__canvas {
+  min-height: 0;
+}
+
+.nodu-shift-location .nodu-event-map-preview__link {
+  top: .15rem;
+  left: .15rem;
+  right: .15rem;
+  bottom: auto;
+  font-size: .63rem;
+  min-height: 1.35rem;
+  border-radius: .35rem;
+  padding: .05rem;
+  box-shadow: none;
+}
+
+.nodu-shift-location .nodu-event-map-preview--placeholder {
+  height: 2.75rem;
+  background: var(--nodu-paper-strong);
+}
+
+.nodu-shift-location .nodu-event-map-preview--placeholder .nodu-event-map-preview__placeholder-content {
+  display: none;
+}
+
+.nodu-shift-location .nodu-event-map-preview--placeholder .nodu-event-map-preview__link {
+  inset: 0;
+  border: 0;
+}
+
+.nodu-shift-instructions {
+  padding: .7rem .9rem;
+}
+
+.nodu-shift-instructions ul {
+  list-style: disc;
+  padding-left: 1rem;
+}
+
+.nodu-shift-instructions li {
+  padding: .1rem 0;
+  font-size: .83rem;
+  line-height: 1.45;
+}
+
+.nodu-shift-instructions li::marker {
+  color: var(--nodu-text-soft);
+}
+
+.nodu-shift-instructions p {
+  display: flex;
+  gap: .4rem;
+  align-items: baseline;
+}
+
+.nodu-shift-instructions ul + p {
+  margin-top: .55rem;
+  border-top: 1px solid var(--nodu-border);
+  padding-top: .55rem;
+}
+
+#mobile-event-assigned-crew {
+  min-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 10rem);
+}
+
+#mobile-event-assigned-crew-title {
+  scroll-margin-top: .8rem;
+}
+
+.nodu-mobile-event-hours-export {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+}
+
+.nodu-mobile-event-hours-export button {
+  width: auto;
+  min-height: 2.32rem;
+  border-radius: .6rem;
+  padding: .35rem .5rem;
+  font-size: .75rem;
+}
+
+.nodu-mobile-event-hours-export > div {
+  margin-left: 0;
+  text-align: left;
+}
+
+.nodu-mobile-event-crew-list {
+  gap: 0;
+  padding: 0 .7rem;
+}
+
+.nodu-mobile-event-crew-row {
+  border: 0;
+  border-radius: 0;
+  text-align: left;
+  padding: .5rem 0;
+  min-height: 3.3rem;
+  grid-template-columns: 2rem minmax(0,1fr) auto;
+}
+
+.nodu-mobile-event-crew-row + .nodu-mobile-event-crew-row {
+  border-top: 1px solid var(--nodu-border);
+}
+
+.nodu-mobile-event-crew-row .av {
+  width: 2rem;
+  height: 2rem;
+  border-radius: .55rem;
+}
+
+.nodu-mobile-event-crew-row .nodu-mobile-event-crew-name {
+  font-weight: 635;
+}
+
+.nodu-page-frame--mobile-crew:has(.nodu-agenda) {
+  padding-top: 0;
+}
+
+.nodu-page-frame--mobile-crew:has(.nodu-agenda) .nodu-mobile-events-toolbar {
+  padding-top: calc(1rem + env(safe-area-inset-top));
+}
+
+.nodu-shift-summary {
+  background: color-mix(in srgb, var(--nodu-accent) 5%, var(--nodu-paper));
+}
+
+.nodu-mobile-event-info-row .nodu-mobile-event-info-label {
+  color: var(--nodu-text-soft);
+}
+
+.nodu-shift-crew-trailing {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  color: var(--nodu-text-soft);
+  font-size: .78rem;
+}
+
+.nodu-mobile-event-floating-panel--manager {
+  gap: .3rem;
+  padding: .3rem;
+  border-radius: 1.05rem;
+}
+
+.nodu-mobile-event-floating-panel--manager .nodu-mobile-event-evidence-button {
+  min-height: 2.65rem;
+  border-radius: .75rem;
+  color: #2b1b0e;
+  font-size: .83rem;
+  font-weight: 650;
+  box-shadow: none;
+}
+
+.nodu-mobile-event-floating-panel--manager .nodu-mobile-event-evidence-button--secondary {
+  background: color-mix(in srgb, var(--nodu-text-soft) 8%, var(--nodu-paper));
+  color: var(--nodu-text);
+}

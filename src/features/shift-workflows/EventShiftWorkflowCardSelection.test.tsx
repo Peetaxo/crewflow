@@ -109,13 +109,13 @@ describe('card selection shared draft', () => {
   });
   it('keeps empty captured card evidence when another person publishes a live submitted report', () => {
     setup(); const card = screen.getByRole('checkbox', { name: /Přípravy/ });
-    expect(within(card).getByText('Casy nezadane')).toBeInTheDocument();
+    expect(within(card).getByText('Časy nezadané')).toBeInTheDocument();
     liveDetail.timelogs = [report({ status: 'pending_ch' })];
     liveDetail.crewAssignments = [{ eventId: 21, eventSupabaseId: id(21), contractorProfileId: id(99), name: 'Živý člověk' }];
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Přípravy' } });
-    expect(card).toHaveAttribute('aria-disabled', 'false'); expect(within(card).getByText('Casy nezadane')).toBeInTheDocument();
+    expect(card).toHaveAttribute('aria-disabled', 'false'); expect(within(card).getByText('Časy nezadané')).toBeInTheDocument();
     expect(within(card).getByText(/Cas neurcen/)).toBeInTheDocument(); expect(within(card).queryByText('Živý člověk')).not.toBeInTheDocument();
-    expect(within(card).queryByText('Ceka CH')).not.toBeInTheDocument();
+    expect(within(card).queryByText('Čeká na CH')).not.toBeInTheDocument();
   });
   it.each(['supabase', 'local'] as const)('presents only captured report and crew identities for %s without leaking live data', (source) => {
     const data = makeData();
@@ -130,9 +130,9 @@ describe('card selection shared draft', () => {
     const { props, rerender } = setup(data, 'crewhead', source);
     const expectCaptured = () => {
       const card = screen.getByRole('checkbox', { name: /Přípravy/ });
-      expect(card).toHaveAttribute('aria-disabled', 'false'); expect(within(card).getByText('Casy rozepsane')).toBeInTheDocument();
+      expect(card).toHaveAttribute('aria-disabled', 'false'); expect(within(card).getByText('Časy rozepsané')).toBeInTheDocument();
       expect(within(card).getByText(/08:00 - 16:00/)).toBeInTheDocument(); expect(within(card).getByText('Zachycený člověk')).toBeInTheDocument();
-      expect(within(card).queryByText('Jiná směna')).not.toBeInTheDocument(); expect(within(card).queryByText('Ceka CH')).not.toBeInTheDocument();
+      expect(within(card).queryByText('Jiná směna')).not.toBeInTheDocument(); expect(within(card).queryByText('Čeká na CH')).not.toBeInTheDocument();
     };
     expectCaptured();
     liveDetail.timelogs = [report({ status: 'pending_ch' })]; liveDetail.crewAssignments = [{ eventId: 21, eventSupabaseId: id(21), contractorProfileId: id(99), name: 'Živý člověk' }];
@@ -148,12 +148,12 @@ describe('card selection shared draft', () => {
     fresh.eventCrewAssignments = [{ eventId: 21, eventSupabaseId: id(21), contractorProfileId: id(99), name: 'Obnovený člověk' }];
     selectBoth(); continueToSummary(); confirmCross(); save();
     fireEvent.click(await screen.findByRole('button', { name: 'Obnovit data a ponechat výběr' })); await screen.findByText(/nepodařilo bezpečně ověřit/);
-    expect(within(openingCard).getByText('Casy nezadane')).toBeInTheDocument();
+    expect(within(openingCard).getByText('Časy nezadané')).toBeInTheDocument();
     props.onReload.mockResolvedValue(fresh); fireEvent.click(screen.getByRole('button', { name: 'Obnovit data a ponechat výběr' }));
     await screen.findByRole('checkbox', { name: 'Zkontroloval jsem výběr po obnovení dat' });
     expect(screen.getByRole('button', { name: 'Propojit směny' })).toBeDisabled(); fireEvent.click(screen.getByRole('button', { name: 'Zpět k výběru' }));
     const card = screen.getByRole('checkbox', { name: /Přípravy/ }); expect(card).toBeChecked(); expect(card).toHaveAttribute('aria-disabled', 'false');
-    expect(within(card).getByText('Ceka CH')).toBeInTheDocument(); expect(within(card).getByText(/08:00 - 16:00/)).toBeInTheDocument();
+    expect(within(card).getByText('Čeká na CH')).toBeInTheDocument(); expect(within(card).getByText(/08:00 - 16:00/)).toBeInTheDocument();
     expect(within(card).getByText('Obnovený člověk')).toBeInTheDocument(); expect(screen.getByText('Vybráno: 2')).toBeInTheDocument();
   });
   it.each(['crewhead', 'coo'] as const)('requires raw cross-project and source-move confirmations for %s in the full summary', async (role) => {

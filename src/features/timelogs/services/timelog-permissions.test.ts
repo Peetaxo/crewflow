@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Role, TimelogStatus } from '../../../types';
-import { canEditTimelog, canSeeTimelogNote, canSubmitTimelog } from './timelog-permissions';
+import type { Role, TimelogApproval, TimelogStatus } from '../../../types';
+import { canEditTimelog, canReviewEventReport, canSeeTimelogNote, canSubmitTimelog } from './timelog-permissions';
 
 const timelogWithStatus = (status: TimelogStatus) => ({ status });
 
@@ -18,6 +18,19 @@ describe('timelog permissions', () => {
     ['coo', 'pending_coo', false],
   ] satisfies [Role, TimelogStatus, boolean][])('returns edit permission for %s and %s', (role, status, expected) => {
     expect(canEditTimelog(timelogWithStatus(status), role)).toBe(expected);
+  });
+
+  it('requires both an event grant and the live named approval for a COO correction', () => {
+    const handoff = { status: 'pending', approverProfileId: 'assigned', supersededAt: null } as TimelogApproval;
+    const report = { status: 'pending_coo' as const, approvals: [handoff] };
+    const event = { contactApprovesHours: true, contactProfileId: 'assigned', allowApproverTimelogEdits: true };
+    expect(canEditTimelog(report, 'coo', 'assigned', event)).toBe(true);
+    expect(canEditTimelog(report, 'coo', 'other', event)).toBe(false);
+    expect(canEditTimelog(report, 'coo', 'assigned', { ...event, contactProfileId: 'new-producer' })).toBe(false);
+    expect(canEditTimelog(report, 'coo', 'assigned', { ...event, allowApproverTimelogEdits: false })).toBe(false);
+    expect(canEditTimelog({ ...report, approvals: [] }, 'coo', 'assigned', event)).toBe(false);
+    expect(canReviewEventReport({ ...report, approvals: [] }, undefined, 'other')).toBe(true);
+    expect(canReviewEventReport({ status: 'approved' }, event, 'other')).toBe(false);
   });
 
   it('keeps timelog notes hidden from COO while visible to Crew and CrewHead', () => {

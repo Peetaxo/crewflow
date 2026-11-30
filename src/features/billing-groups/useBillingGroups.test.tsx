@@ -80,6 +80,7 @@ function authFor(userId: string | null, profileId: string | null, role: Role | n
 
 function contextFor(role: Role): AppContextType {
   return {
+    eventListDate: null, setEventListDate: noop, approvalEventId: null, setApprovalEventId: noop,
     darkMode: false,
     setDarkMode: noop,
     sidebarCollapsed: false,

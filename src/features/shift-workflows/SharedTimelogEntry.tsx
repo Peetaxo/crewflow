@@ -19,7 +19,9 @@ function EvidenceSessionHost(props: { data: ShiftEvidenceData; workflows: Return
   useLayoutEffect(() => {
     const { data, workflows, signal } = initial.current;
     const assertCurrent = () => { if (signal.aborted) throw new ShiftWorkflowError('denied', 'Přístup k evidenci se změnil.'); };
-    const next = createShiftEvidenceSession({ context: data.context, role: workflows.scope.role, assertCurrent,
+    const next = createShiftEvidenceSession({ context: data.context, role: workflows.scope.role, assertCurrent, events: data.events,
+      actorUserId: workflows.scope.userId, actorProfileId: workflows.scope.source === 'local' && workflows.scope.profileId
+        ? localShiftWorkflowId('profile', workflows.scope.profileId) : workflows.scope.profileId,
       write: (command, current, invoice) => writeShiftEvidenceBatch(workflows.scope, command, current, invoice),
       onSaved: () => refreshShiftEvidence(assertCurrent, workflows.reload),
     });

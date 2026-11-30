@@ -1,9 +1,14 @@
 import { supabase } from '../../../lib/supabase';
+import { canonicalUuid } from '../../shift-workflows/shift-workflows.contract';
+import { serializeShiftReports } from '../../shift-workflows/shift-workflows.batch-commands';
+import { normalizeMealSelection } from '../../../utils';
 import type { Timelog, TimelogStatus } from '../../../types';
 
 const GENERIC_ERROR_MESSAGE = 'Operaci s výkazem se nepodařilo dokončit.';
 
 const ERROR_MESSAGES = {
+  timelog_correction_unauthorized: 'K úpravě tohoto výkazu nemáte oprávnění.',
+  timelog_crew_note_read_only: 'Zachovejte původní poznámku crew i záznam, ke kterému patří.',
   timelog_incomplete: 'Doplňte platný čas od a do u všech záznamů hodin.',
   timelog_mutation_invalid: 'Výkaz obsahuje neplatné údaje nebo směny.',
   timelog_mutation_not_found: 'Výkaz už neexistuje nebo k němu nemáte přístup.',
@@ -103,13 +108,17 @@ const toDomainError = (error: unknown): Error => {
 
 const normalizeDays = (days: Timelog['days']) => (
   days
-    .map(({ d, f, t, type, note }) => ({
-      date: d,
-      time_from: f,
-      time_to: t,
-      day_type: type,
-      note: note?.trim() || null,
-    }))
+    .map(day => {
+      const meals = normalizeMealSelection(day);
+      return {
+        date: day.d,
+        time_from: day.f,
+        time_to: day.t,
+        day_type: day.type,
+        note: day.note?.trim() || null,
+        ...(meals.length ? { meals } : {}),
+      };
+    })
     .sort((left, right) => (
       `${left.date}\u0000${left.time_from}\u0000${left.time_to}\u0000${left.day_type}\u0000${left.note ?? ''}`
         .localeCompare(
@@ -124,6 +133,23 @@ const assertClient = () => {
   }
   return supabase;
 };
+
+export async function reviewTimelogCorrectionRpc(current: Timelog, action: 'correct' | 'confirm' | 'dispute', reason: string, changes?: Timelog) {
+  if (!current.supabaseId || !current.updatedAt) throw new Error(GENERIC_ERROR_MESSAGE);
+  const report = changes && serializeShiftReports([{
+    ...changes, supabaseId: current.supabaseId, eventSupabaseId: current.eventSupabaseId,
+    updatedAt: current.updatedAt, status: current.status,
+    days: changes.days.map(day => ({ ...day, id: canonicalUuid.safeParse(day.id).success ? day.id : crypto.randomUUID() })),
+  }], true)[0];
+  const { data, error } = await assertClient().rpc('review_timelog_correction', {
+    p_id: current.supabaseId, p_expected_updated_at: current.updatedAt, p_action: action, p_reason: reason,
+    ...(report ? { p_report: { ...report, days: report.days.map(day => ({ ...day })) } } : {}),
+  });
+  if (error) throw toDomainError(error);
+  const receipt = parseMutationResult(data);
+  if (receipt.id !== current.supabaseId) throw new Error(GENERIC_ERROR_MESSAGE);
+  return receipt;
+}
 
 export const saveTimelogAtomicRpc = async (
   input: SaveTimelogRpcInput,

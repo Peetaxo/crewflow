@@ -801,6 +801,7 @@ export interface Database {
           contact_profile_id: string | null;
           coordinator_profile_id?: string | null;
           contact_approves_hours: boolean;
+          allow_approver_timelog_edits: boolean;
           timelog_approver_profile_id: string | null;
           contact_person: string | null;
           contact_phone: string | null;
@@ -840,6 +841,7 @@ export interface Database {
           contact_profile_id?: string | null;
           coordinator_profile_id?: string | null;
           contact_approves_hours?: boolean;
+          allow_approver_timelog_edits?: boolean;
           timelog_approver_profile_id?: string | null;
           contact_person?: string | null;
           contact_phone?: string | null;
@@ -879,6 +881,7 @@ export interface Database {
           contact_profile_id?: string | null;
           coordinator_profile_id?: string | null;
           contact_approves_hours?: boolean;
+          allow_approver_timelog_edits?: boolean;
           timelog_approver_profile_id?: string | null;
           contact_person?: string | null;
           contact_phone?: string | null;
@@ -1765,6 +1768,7 @@ export interface Database {
           id: string;
           event_id: string;
           contractor_id: string;
+          crew_disputed_at: string | null;
           crew_confirmation_snapshot: Json | null;
           km: number | null;
           note: string | null;
@@ -1779,6 +1783,7 @@ export interface Database {
           id?: string;
           event_id: string;
           contractor_id: string;
+          crew_disputed_at?: string | null;
           crew_confirmation_snapshot?: Json | null;
           km?: number | null;
           note?: string | null;
@@ -1793,6 +1798,7 @@ export interface Database {
           id?: string;
           event_id?: string;
           contractor_id?: string;
+          crew_disputed_at?: string | null;
           crew_confirmation_snapshot?: Json | null;
           km?: number | null;
           note?: string | null;
@@ -2062,6 +2068,10 @@ export interface Database {
           p_event_id: string;
           p_profile_id: string;
         };
+        Returns: Json;
+      };
+      review_timelog_correction: {
+        Args: { p_id: string; p_expected_updated_at: string; p_action: string; p_reason: string; p_report?: Json };
         Returns: Json;
       };
       save_timelog_atomic: {

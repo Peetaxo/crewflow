@@ -1,3 +1,4 @@
+vi.mock('../../app/providers/useAuth', () => ({ useAuth: () => ({ currentProfileId: 'test-actor' }) }));
 import React from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -244,22 +245,10 @@ describe('TimelogEditModal responsive switch', () => {
     expect(within(returnedNotice as HTMLElement).queryByText('Crew původní poznámka.')).not.toBeInTheDocument();
   });
 
-  it('labels CrewHead corrections as sending the report to Crew confirmation', async () => {
+  it('opens the same full-screen management editor on desktop', () => {
     role = 'crewhead';
-    editingTimelog = {
-      ...editingTimelog!,
-      status: 'pending_ch',
-    };
-
+    editingTimelog = { ...editingTimelog!, status: 'pending_ch' };
     render(<TimelogEditModal />);
-
-    expect(screen.getByRole('button', { name: 'Odeslat k potvrzení Crew' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Uložit změny' })).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Odeslat k potvrzení Crew' }));
-
-    await waitFor(() => expect(testMocks.saveTimelog).toHaveBeenCalledWith(expect.objectContaining({
-      status: 'pending_crew_confirmation',
-    })));
+    expect(screen.getByTestId('mobile-timelog-modal')).toBeInTheDocument();
   });
 });

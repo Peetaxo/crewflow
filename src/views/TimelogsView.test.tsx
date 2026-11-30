@@ -35,6 +35,7 @@ const events = [
     id: 1,
     supabaseId: '00000000-0000-4000-8000-000000000101',
     name: 'Ploom Chodov',
+    contactProfileId: 'profile-coo',
     job: 'JTI001',
     startDate: '2026-04-20',
     endDate: '2026-04-20',
@@ -47,6 +48,7 @@ const events = [
   {
     id: 2,
     name: 'Ploom Zlicin',
+    contactProfileId: 'profile-coo',
     job: 'JTI001',
     startDate: '2026-04-21',
     endDate: '2026-04-21',
@@ -356,9 +358,31 @@ describe('TimelogsView', () => {
     render(<TimelogsView />);
     fireEvent.click(screen.getByRole('button', { name: 'Otevřít akci Ploom Chodov' }));
     expect(screen.getByRole('button', { name: /Stáhnout rozpis hodin/ })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Lidé' }));
     expect(screen.getByText(/Schválené výkazy \(1\)/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Dny' }));
     expect(screen.getByRole('button', { name: 'Stáhnout rozpis hodin' })).toBeInTheDocument();
+  });
+
+  it('keeps disputed hours visible while handing off only unaffected submissions', async () => {
+    mockExternalApprovalModules();
+    const updateTimelogStatuses = vi.fn().mockResolvedValue([]);
+    const reports = [{ ...timelogs[0], status: 'pending_ch', crewDisputedAt: '2026-11-01T10:00:00Z',
+      reviewNote: 'Změna času\nCrew: Prosím ověřit.\nSkončil jsem později.' }, { ...timelogs[1], eid: 1, status: 'pending_ch' }];
+    vi.doMock('../context/useAppContext', () => ({ useAppContext: () => ({ ...mockContext, timelogFilter: 'inbox' }) }));
+    vi.doMock('../app/providers/useAuth', () => ({ useAuth: () => ({ currentProfileId: 'manager' }) }));
+    vi.doMock('../features/timelogs/queries/useTimelogsQuery', () => ({ useTimelogsQuery: () => ({ data: reports }) }));
+    vi.doMock('../features/timelogs/services/timelogs.service', () => ({ getTimelogDependencies: () => ({ contractors, events }), updateTimelogStatuses }));
+    const { default: TimelogsView } = await import('./TimelogsView');
+    render(<TimelogsView />);
+    openEvent();
+    await waitFor(() => expect(screen.getByText('Nesouhlas crew')).toBeVisible());
+    openPerson();
+    expect(screen.getByText(/Prosím ověřit.*Skončil jsem později/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Schválit a poslat COO' })).toBeNull();
+    backToEvent();
+    fireEvent.click(screen.getByRole('button', { name: 'Předat 1 výkaz COO' }));
+    await waitFor(() => expect(updateTimelogStatuses).toHaveBeenCalledWith([2], 'ch', expect.anything()));
   });
 
   it('opens an individual report from Po lidech in the same review dialog', async () => {
@@ -369,7 +393,7 @@ describe('TimelogsView', () => {
     }));
 
     vi.doMock('../app/providers/useAuth', () => ({
-      useAuth: () => ({ currentProfileId: null }),
+      useAuth: () => ({ currentProfileId: 'profile-coo' }),
     }));
 
     vi.doMock('../features/timelogs/queries/useTimelogsQuery', () => ({
@@ -401,7 +425,7 @@ describe('TimelogsView', () => {
     }));
 
     vi.doMock('../app/providers/useAuth', () => ({
-      useAuth: () => ({ currentProfileId: null }),
+      useAuth: () => ({ currentProfileId: 'profile-coo' }),
     }));
 
     vi.doMock('../features/timelogs/queries/useTimelogsQuery', () => ({
@@ -423,6 +447,12 @@ describe('TimelogsView', () => {
     expect(screen.queryByRole('button', { name: 'Po Job Number' })).not.toBeInTheDocument();
     expect(screen.getAllByText('Ploom Chodov').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Ploom Zlicin').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Otevřít akci Ploom Chodov' }));
+    expect(screen.getByRole('button', { name: 'Dny', pressed: true })).toBeInTheDocument();
+    expect(screen.queryByText('Ploom Zlicin')).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Zobrazení výkazů' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Zpět na schvalování' }));
+    expect(screen.getByText('Ploom Zlicin')).toBeInTheDocument();
   });
 
   it('keeps the queue total visible while searching and separates decision and archive controls', async () => {
@@ -451,7 +481,7 @@ describe('TimelogsView', () => {
     sharedCardMock.onlyShared = true;
     mockExternalApprovalModules();
     vi.doMock('../context/useAppContext', () => ({ useAppContext: () => mockContext }));
-    vi.doMock('../app/providers/useAuth', () => ({ useAuth: () => ({ currentProfileId: null }) }));
+    vi.doMock('../app/providers/useAuth', () => ({ useAuth: () => ({ currentProfileId: 'profile-coo' }) }));
     vi.doMock('../features/timelogs/queries/useTimelogsQuery', () => ({ useTimelogsQuery: () => ({ data: timelogs }) }));
     vi.doMock('../features/timelogs/services/timelogs.service', () => ({
       getTimelogDependencies: () => ({ contractors, events }), updateTimelogStatus: vi.fn(),
@@ -475,7 +505,7 @@ describe('TimelogsView', () => {
     }));
 
     vi.doMock('../app/providers/useAuth', () => ({
-      useAuth: () => ({ currentProfileId: null }),
+      useAuth: () => ({ currentProfileId: 'profile-coo' }),
     }));
 
     vi.doMock('../features/timelogs/queries/useTimelogsQuery', () => ({
@@ -604,7 +634,7 @@ describe('TimelogsView', () => {
     }));
 
     vi.doMock('../app/providers/useAuth', () => ({
-      useAuth: () => ({ currentProfileId: null }),
+      useAuth: () => ({ currentProfileId: 'profile-coo' }),
     }));
 
     vi.doMock('../features/timelogs/queries/useTimelogsQuery', () => ({
@@ -640,7 +670,7 @@ describe('TimelogsView', () => {
     }));
 
     vi.doMock('../app/providers/useAuth', () => ({
-      useAuth: () => ({ currentProfileId: null }),
+      useAuth: () => ({ currentProfileId: 'profile-coo' }),
     }));
 
     vi.doMock('../features/timelogs/queries/useTimelogsQuery', () => ({
@@ -660,6 +690,7 @@ describe('TimelogsView', () => {
     expect(screen.getByText('2 výkazy')).toBeInTheDocument();
     expect(screen.queryByText(/Praha ·/)).not.toBeInTheDocument();
     openEvent();
+    fireEvent.click(screen.getByRole('button', { name: 'Lidé' }));
     fireEvent.click(screen.getByRole('button', { name: 'Schválené výkazy (2)' }));
     openPerson();
     expect(screen.getByText('Provoz')).toBeInTheDocument();
@@ -776,7 +807,7 @@ describe('TimelogsView', () => {
     }));
 
     vi.doMock('../app/providers/useAuth', () => ({
-      useAuth: () => ({ currentProfileId: null }),
+      useAuth: () => ({ currentProfileId: 'profile-coo' }),
     }));
 
     vi.doMock('../features/timelogs/queries/useTimelogsQuery', () => ({
@@ -811,7 +842,7 @@ describe('TimelogsView', () => {
     }));
 
     vi.doMock('../app/providers/useAuth', () => ({
-      useAuth: () => ({ currentProfileId: null }),
+      useAuth: () => ({ currentProfileId: 'profile-coo' }),
     }));
 
     vi.doMock('../features/timelogs/queries/useTimelogsQuery', () => ({
@@ -964,7 +995,7 @@ describe('TimelogsView', () => {
     }));
 
     vi.doMock('../app/providers/useAuth', () => ({
-      useAuth: () => ({ currentProfileId: null }),
+      useAuth: () => ({ currentProfileId: 'profile-coo' }),
     }));
 
     vi.doMock('../features/timelogs/queries/useTimelogsQuery', () => ({
@@ -1002,7 +1033,7 @@ describe('TimelogsView', () => {
     }));
 
     vi.doMock('../app/providers/useAuth', () => ({
-      useAuth: () => ({ currentProfileId: null }),
+      useAuth: () => ({ currentProfileId: 'profile-coo' }),
     }));
 
     vi.doMock('../features/timelogs/queries/useTimelogsQuery', () => ({
@@ -1063,7 +1094,7 @@ describe('TimelogsView', () => {
     }));
 
     vi.doMock('../app/providers/useAuth', () => ({
-      useAuth: () => ({ currentProfileId: null }),
+      useAuth: () => ({ currentProfileId: 'profile-coo' }),
     }));
 
     vi.doMock('../features/timelogs/queries/useTimelogsQuery', () => ({
@@ -1147,7 +1178,7 @@ describe('TimelogsView', () => {
     }));
 
     vi.doMock('../app/providers/useAuth', () => ({
-      useAuth: () => ({ currentProfileId: null }),
+      useAuth: () => ({ currentProfileId: 'profile-coo' }),
     }));
 
     vi.doMock('../features/timelogs/queries/useTimelogsQuery', () => ({
@@ -1225,10 +1256,7 @@ describe('TimelogsView', () => {
     expect(screen.getByText('Schvaluje: Current COO')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Schválit výkaz' })).toBeEnabled();
     backToEvent();
-    openPerson('Crew Two');
-    expect(within(screen.getByRole('dialog', { name: 'Kontrola výkazu' })).getByText('Schvaluje: Other COO')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Schválit výkaz' })).not.toBeInTheDocument();
-    backToEvent();
+    expect(screen.queryByRole('button', { name: 'Otevřít celý výkaz – Crew Two' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Schválit 1 výkaz k proplacení' }));
     expect(updateTimelogStatuses).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Potvrdit serverový náhled' }));

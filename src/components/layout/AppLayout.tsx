@@ -94,7 +94,7 @@ const AppLayoutContent: React.FC = () => {
       {!isMobileAppShell && <Sidebar />}
 
       <main className={`nodu-page-frame ${isMobileAppShell ? 'nodu-page-frame--mobile-crew relative' : ''}`}>
-        {isMobileAppShell&&<div className="absolute right-4 z-[45]" style={{top:'max(0.5rem, env(safe-area-inset-top))'}}><NotificationBell/></div>}
+        {isMobileAppShell&&<div className="nodu-mobile-notification-control absolute right-4 z-[45]" style={{top:'max(0.5rem, env(safe-area-inset-top))'}}><NotificationBell/></div>}
         <div className="mx-auto max-w-6xl">
           <AppDataFreshness />
           <AnimatePresence mode="wait">{renderCurrentView()}</AnimatePresence>

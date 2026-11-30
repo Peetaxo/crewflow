@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Clock, Copy, FileText, MapPin, Phone, Receipt, Shirt, Trash2, User, Users, X } from 'lucide-react';
+import { ArrowLeft, CalendarDays, ChevronDown, ChevronRight, Clock, Copy, Flag, Pencil, FileText, MapPin, Phone, Receipt, Shirt, Trash2, User, Users, X } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import { useAppContext } from '../context/useAppContext';
@@ -18,6 +18,7 @@ import StatusBadge from '../components/shared/StatusBadge';
 import EventEditModal from '../components/modals/EventEditModal';
 import AssignCrewModal from '../components/modals/AssignCrewModal';
 import EventCrewRatingPanel from '../features/crew/components/EventCrewRatingPanel';
+import { getEventTimelogApprovalMeta, getOccurrenceSchedule } from '../features/events/components/event-occurrence-presentation';
 import EventMapPreview from '../features/events/components/EventMapPreview';
 import { getCrewRatingsForEvent } from '../features/crew/services/crew-ratings.service';
 import { Contractor, Event, InvoiceApprovalDocument, Timelog } from '../types';
@@ -38,6 +39,7 @@ import { buildGoogleMapsSearchUrl, getEventAddressLabel } from '../features/even
 import { useInvoiceApprovalsQuery } from '../features/invoices/queries/useInvoiceApprovalsQuery';
 import { getEventApprovalDocuments } from '../features/invoices/services/invoice-approval-sync.service';
 import { subscribeToTimelogChanges, type TimelogAction } from '../features/timelogs/services/timelogs.service';
+import { getTimelogStatusLabel } from '../features/timelogs/services/timelog-status-labels';
 import { useTimelogApprovalActions } from '../features/timelogs/hooks/useTimelogApprovalActions';
 import { useSharedApprovals } from '../features/shift-workflows/useSharedApprovals';
 import { EventShiftWorkflowDetails } from '../features/shift-workflows/EventShiftWorkflowManagement';
@@ -121,7 +123,7 @@ const prepareApprovalTimelogs = (timelogs: Timelog[]): Timelog[] => (
     ))
 );
 
-const EventDetailView = ({ backLabel }: { backLabel?: string } = {}) => {
+const EventDetailView = ({ backLabel, occurrenceDate }: { backLabel?: string; occurrenceDate?: string } = {}) => {
   const {
     role,
     selectedEventId,
@@ -154,6 +156,9 @@ const EventDetailView = ({ backLabel }: { backLabel?: string } = {}) => {
   const mobileHistoryEventIdRef = useRef<string | number | null>(null);
   const mobileCloseTimeoutRef = useRef<number | null>(null);
   const mobileDetailRef = useRef<HTMLDivElement | null>(null);
+  const crewHeadingRef = useRef<HTMLHeadingElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const [showMobileContext, setShowMobileContext] = useState(false);
   const mobileScrollRef = useRef<HTMLDivElement | null>(null);
   const invoiceApprovalsQuery = useInvoiceApprovalsQuery();
   const anyCrewActionPending = pendingCrewAction !== null;
@@ -220,6 +225,13 @@ const EventDetailView = ({ backLabel }: { backLabel?: string } = {}) => {
   const isSelectedEvent = selectedEventId != null
     && (detail.event?.id === selectedEventId || detail.event?.supabaseId === selectedEventId);
   const mobileEventId = isMobile && isSelectedEvent ? selectedEventId : null;
+  useEffect(() => {
+    setShowMobileContext(false);
+    if (mobileEventId == null || !titleRef.current || !mobileScrollRef.current || !window.IntersectionObserver) return;
+    const observer = new IntersectionObserver(([entry]) => setShowMobileContext(!entry.isIntersecting), { root: mobileScrollRef.current });
+    observer.observe(titleRef.current);
+    return () => observer.disconnect();
+  }, [mobileEventId]);
   useEffect(() => {
     if (mobileEventId != null) mobileScrollRef.current?.scrollTo?.({ top: 0, left: 0 });
   }, [mobileEventId]);
@@ -748,7 +760,7 @@ const EventDetailView = ({ backLabel }: { backLabel?: string } = {}) => {
         ? 'Čeká na schválení'
         : hasMyWithdrawalRequest
           ? 'Odhlášení čeká'
-          : 'Volná akce';
+          : eventStatus === 'full' ? 'Obsazeno' : eventStatus === 'past' ? 'Proběhlo' : 'Volná akce';
     const crewCapacityLabel = `${event.filled}/${event.needed}`;
     const mobileAddress = getEventAddressLabel(event);
     const mobileMapUrl = buildGoogleMapsSearchUrl(event);
@@ -757,10 +769,18 @@ const EventDetailView = ({ backLabel }: { backLabel?: string } = {}) => {
       mobileMeetingLocation && mobileMeetingLocation !== mobileAddress,
     );
     const formatMobileBoundaryDate = (date: string) => (
-      new Date(date).toLocaleDateString('cs-CZ', { day: 'numeric', month: 'numeric', year: 'numeric' })
+      new Date(date + 'T12:00:00').toLocaleDateString('cs-CZ', { day: 'numeric', month: 'numeric', year: 'numeric' })
     );
     const mobileStartDateTime = `${formatMobileBoundaryDate(event.startDate)} · ${event.startTime || 'čas bude doplněn'}`;
     const mobileEndDateTime = `${formatMobileBoundaryDate(event.endDate)} · ${event.endTime || 'čas bude doplněn'}`;
+    const shiftDate = occurrenceDate && occurrenceDate >= event.startDate && occurrenceDate <= event.endDate
+      ? occurrenceDate : event.startDate === event.endDate ? event.startDate : undefined;
+    const shift = shiftDate ? getOccurrenceSchedule(event, shiftDate) : undefined;
+    const reportStatus = getEventTimelogApprovalMeta(eventTimelogs);
+    const instructionLines = event.description?.split(/\r?\n/).map((line) => line.trim().replace(/^[•*-]\s*/, '')).filter(Boolean) ?? [];
+    const openSpots = Math.max(0, event.needed - event.filled);
+    const capacityTrack = event.needed > 0 && <span className="nodu-shift-capacity-track" aria-hidden="true"
+      style={{ '--capacity': `${Math.min(100, Math.max(0, event.filled / event.needed * 100))}%`, '--places': Math.min(event.needed, 16) } as React.CSSProperties} />;
     const floatingPanelClassName = [
       'nodu-mobile-event-floating-panel',
       canManageEvents ? 'nodu-mobile-event-floating-panel--manager' : '',
@@ -1001,7 +1021,6 @@ const EventDetailView = ({ backLabel }: { backLabel?: string } = {}) => {
           aria-hidden="true"
         />
         <div className={mobileSwipeSurfaceClassName} style={mobileSwipeSurfaceStyle}>
-        <div ref={mobileScrollRef} className="nodu-mobile-event-scroll">
           <header className="nodu-mobile-event-topbar">
             <button
               type="button"
@@ -1014,89 +1033,58 @@ const EventDetailView = ({ backLabel }: { backLabel?: string } = {}) => {
               className="nodu-mobile-event-back"
             >
               <ArrowLeft size={18} />
-              <span className="sr-only">{backLabel ?? 'Zpět na akce'}</span>
+              <span>{backLabel ?? 'Akce'}</span>
             </button>
+            {showMobileContext && <span className="nodu-shift-context">{event.name}</span>}
+            {canManageEvents && <button type="button" className="nodu-shift-edit" onClick={() => setEditingEvent(event)}><Pencil size={15} />Upravit</button>}
           </header>
-
+        <div ref={mobileScrollRef} className="nodu-mobile-event-scroll">
           <section className="nodu-mobile-event-hero" aria-labelledby="mobile-event-title">
-            <div className="mb-3 flex items-center justify-between gap-3">
-              <span className="jn nodu-job-badge px-2 py-0.5 text-sm">{event.job}</span>
-              {canManageEvents ? (
-                <button type="button" className="nodu-mobile-event-participation-chip nodu-mobile-event-hero-action" onClick={() => setEditingEvent(event)}>
-                  Upravit
-                </button>
-              ) : (
-                <span className="nodu-mobile-event-participation-chip">{participationLabel}</span>
-              )}
+            <div className="flex items-center justify-between gap-3">
+              <span className="nodu-agenda-job">{event.job}</span>
+              {canManageEvents
+                ? <span className={`nodu-agenda-status ${reportStatus.className}`}>{reportStatus.label}</span>
+                : <span className="nodu-mobile-event-participation-chip">{participationLabel}</span>}
             </div>
-            <h1 id="mobile-event-title" className="text-2xl font-bold text-[color:var(--nodu-text)]">{event.name}</h1>
-            <div className="mt-2 flex flex-wrap items-end justify-between gap-x-3 gap-y-2">
-              <span className="min-w-0 break-words text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--nodu-text-soft)]">
-                {event.client}
-              </span>
-              {crewMessage}
-            </div>
+            <h1 id="mobile-event-title" ref={titleRef}>{event.name}</h1>
+            <p>{[event.client, shift?.phase].filter(Boolean).join(' · ')}</p>
           </section>
 
-          {isSelectedEvent && <EventShiftWorkflowDetails event={event} />}
-
-          <EventMapPreview
-            address={mobileAddress}
-            locationLat={event.locationLat}
-            locationLng={event.locationLng}
-            googleMapsUrl={mobileMapUrl}
-          />
-
-          <section className="nodu-mobile-event-card nodu-mobile-event-info-card" aria-label="Informace k akci">
-            <div className="nodu-mobile-event-info-row">
-              <MapPin size={18} />
-              <div>
-                <span className="nodu-mobile-event-info-label">Adresa</span>
-                <p>{mobileAddress}</p>
-              </div>
+          <section className="nodu-shift-summary" aria-label="Datum a obsazení">
+            <div className="nodu-shift-summary__time">
+              {shiftDate && shift ? <>
+                <span className="nodu-shift-date"><CalendarDays size={15} />{new Date(shiftDate + 'T12:00:00').toLocaleDateString('cs-CZ', { weekday: 'long', month: 'long', day: 'numeric' })}</span>
+                {shift.times.length ? shift.times.map(({ from, to }, index) => <strong key={index}>{from || '…'}–{to || '…'}</strong>) : <strong>Čas neurčen</strong>}
+              </> : <div className="nodu-mobile-event-date-range">
+                <div><span>Od</span><p>{mobileStartDateTime}</p></div>
+                <div><span>Do</span><p>{mobileEndDateTime}</p></div>
+              </div>}
             </div>
-            <div className="nodu-mobile-event-info-row">
-              <Clock size={18} />
-              <div>
-                <span className="nodu-mobile-event-info-label">Datum a čas</span>
-                <div className="nodu-mobile-event-date-range">
-                  <div>
-                    <span>Od</span>
-                    <p>{mobileStartDateTime}</p>
-                  </div>
-                  <div>
-                    <span>Do</span>
-                    <p>{mobileEndDateTime}</p>
-                  </div>
-                </div>
+            <button type="button" className="nodu-shift-summary__crew" aria-label="Přejít na přiřazenou crew" aria-controls="mobile-event-assigned-crew"
+              onClick={() => { crewHeadingRef.current?.scrollIntoView?.({ block: 'start' }); crewHeadingRef.current?.focus({ preventScroll: true }); }}>
+              <span>Obsazení <ChevronDown size={13} /></span><strong>{event.filled} / {event.needed} crew</strong>{capacityTrack}
+            </button>
+          </section>
+
+          <section className="nodu-mobile-event-section" aria-labelledby="mobile-event-location-title">
+            <h2 id="mobile-event-location-title">Místo a sraz</h2>
+            <div className="nodu-mobile-event-card nodu-mobile-event-info-card">
+              <div className="nodu-mobile-event-info-row nodu-shift-location">
+                <MapPin size={17} />
+                <div><span className="nodu-mobile-event-info-label">Adresa</span><p>{mobileAddress}</p></div>
+                <EventMapPreview address={mobileAddress} locationLat={event.locationLat} locationLng={event.locationLng} googleMapsUrl={mobileMapUrl} />
               </div>
+              {shouldShowMeetingLocation && <div className="nodu-mobile-event-info-row">
+                <Flag size={17} />
+                <div><span className="nodu-mobile-event-info-label">Sraz</span><p>{mobileMeetingLocation}</p></div>
+              </div>}
+              {contactPersonName && <button type="button" className="nodu-mobile-event-info-row nodu-mobile-event-info-row--button"
+                aria-label={`Kontakt ${contactPersonName}`} onClick={() => setShowContactDialog(true)}>
+                <User size={17} /><div className="nodu-mobile-event-info-action"><div>
+                  <span className="nodu-mobile-event-info-label">Kontakt na akci</span><p>{contactPersonName}</p>
+                </div><ChevronRight size={16} /></div>
+              </button>}
             </div>
-            {contactPersonName && (
-              <button
-                type="button"
-                className="nodu-mobile-event-info-row nodu-mobile-event-info-row--button"
-                aria-label={`Kontakt ${contactPersonName}`}
-                onClick={() => setShowContactDialog(true)}
-              >
-                <User size={18} />
-                <div className="nodu-mobile-event-info-action">
-                  <div>
-                    <span className="nodu-mobile-event-info-label">Kontakt</span>
-                    <p>{contactPersonName}</p>
-                  </div>
-                  <Phone size={17} aria-hidden="true" />
-                </div>
-              </button>
-            )}
-            {shouldShowMeetingLocation && (
-              <div className="nodu-mobile-event-info-row">
-                <MapPin size={18} />
-                <div>
-                  <span className="nodu-mobile-event-info-label">Sraz</span>
-                  <p>{mobileMeetingLocation}</p>
-                </div>
-              </div>
-            )}
           </section>
 
           {!canManageEvents && !isMeAssigned && !hasMyPendingApplication && event.allowCrewTimeProposal && (
@@ -1124,32 +1112,34 @@ const EventDetailView = ({ backLabel }: { backLabel?: string } = {}) => {
             </section>
           )}
 
-          {(event.description || event.dresscode) && (
+          {(instructionLines.length > 0 || event.dresscode) && (
             <section className="nodu-mobile-event-section" aria-labelledby="mobile-event-description-title">
-              <h2 id="mobile-event-description-title">Popis akce</h2>
-              {event.description && <p>{event.description}</p>}
-              {event.dresscode && (
-                <p className="mt-2">
-                  <span className="font-semibold text-[color:var(--nodu-text)]">Dresscode: </span>
-                  {event.dresscode}
-                </p>
-              )}
+              <h2 id="mobile-event-description-title">Pokyny k akci</h2>
+              <div className="nodu-shift-instructions">
+                {instructionLines.length > 0 && <ul>{instructionLines.map((line, index) => <li key={index}>{line}</li>)}</ul>}
+                {event.dresscode && <p><Shirt size={15} /><span><strong>Dresscode</strong> · {event.dresscode}</span></p>}
+              </div>
             </section>
           )}
 
-          <section className="nodu-mobile-event-section" aria-labelledby="mobile-event-assigned-crew-title">
+          {isSelectedEvent && <EventShiftWorkflowDetails event={event} />}
+
+          <section id="mobile-event-assigned-crew" className="nodu-mobile-event-section" aria-labelledby="mobile-event-assigned-crew-title">
             <div className="nodu-mobile-event-section-heading">
-              <h2 id="mobile-event-assigned-crew-title">Přiřazená crew</h2>
+              <h2 id="mobile-event-assigned-crew-title" ref={crewHeadingRef} tabIndex={-1}>Přiřazená crew</h2>
               <span className="nodu-mobile-event-capacity-chip">{crewCapacityLabel}</span>
             </div>
-            {hoursExport && <div className="nodu-mobile-event-hours-export">{hoursExport}</div>}
+            {event.needed > 0 && <div className="nodu-shift-open-spots">{capacityTrack}<span>{openSpots === 0 ? 'Plně obsazeno' : `${openSpots} ${openSpots === 1 ? 'volné místo' : openSpots <= 4 ? 'volná místa' : 'volných míst'}`}</span></div>}
+            {canManageSelectedEvent && <div className="nodu-mobile-event-hours-export">{hoursExport}{crewMessage}</div>}
             {eventCrew.length > 0 ? (
               <div className="nodu-mobile-event-crew-list">
                 {eventCrew.map((contractor) => {
                   const timelog = eventTimelogs.find((item) => item.contractorProfileId === contractor.profileId);
                   const hours = timelog ? calculateTotalHours(timelog.days) : 0;
-                  const timelogSummary = timelog?.status === 'draft' ? 'Rozpracované' : formatMobileCrewHours(hours);
                   const isCurrentCrewMember = contractor.profileId === currentProfileId;
+                  const canSeeMemberHours = !isCrewRole || isCurrentCrewMember;
+                  const statusLabel = !timelog ? 'Bez výkazu' : timelog.status === 'draft'
+                    ? 'Rozpracované' : getTimelogStatusLabel(timelog.status, { isCrewOwner: isCurrentCrewMember });
 
                   return (
                     <button
@@ -1163,11 +1153,13 @@ const EventDetailView = ({ backLabel }: { backLabel?: string } = {}) => {
                       <div className="av h-10 w-10 text-[12px]" style={{ backgroundColor: contractor.bg, color: contractor.fg }}>{contractor.ii}</div>
                       <div>
                         <div className="nodu-mobile-event-crew-name">{contractor.name}</div>
-                        {(!isCrewRole || isCurrentCrewMember) && (
-                          <div className="nodu-mobile-event-crew-meta">{timelogSummary}</div>
-                        )}
+                        {canSeeMemberHours && <div className="nodu-mobile-event-crew-meta">{statusLabel}</div>}
                       </div>
-                      {isCurrentCrewMember && <span className="nodu-mobile-event-crew-chip">Ty</span>}
+                      <span className="nodu-shift-crew-trailing">
+                        {canSeeMemberHours && timelog && timelog.status !== 'draft' && <strong>{formatMobileCrewHours(hours)}</strong>}
+                        {isCurrentCrewMember && <span className="nodu-mobile-event-crew-chip">Ty</span>}
+                        {canManageEvents && <ChevronRight size={14} />}
+                      </span>
                     </button>
                   );
                 })}
@@ -1415,6 +1407,7 @@ const EventDetailView = ({ backLabel }: { backLabel?: string } = {}) => {
 
         {timelogActions.dialog}
         <EventEditModal
+          role={role}
           editingEvent={editingEvent}
           onClose={() => setEditingEvent(null)}
           onChange={setEditingEvent}
@@ -1582,8 +1575,8 @@ const EventDetailView = ({ backLabel }: { backLabel?: string } = {}) => {
                 className={`border-b-2 px-4 py-2 text-sm font-medium transition-all ${eventTab === date ? 'border-[color:var(--nodu-accent)] text-[color:var(--nodu-accent)]' : 'border-transparent text-[color:var(--nodu-text-soft)] hover:text-[color:var(--nodu-text)]'}`}
               >
                 <div className="flex flex-col items-center">
-                  <span className="text-[10px] font-bold uppercase opacity-60">{new Date(date).toLocaleDateString('cs-CZ', { weekday: 'short' })}</span>
-                  <span className="text-xs font-bold">{new Date(date).toLocaleDateString('cs-CZ', { day: 'numeric', month: 'numeric' })}</span>
+                  <span className="text-[10px] font-bold uppercase opacity-60">{new Date(date + 'T12:00:00').toLocaleDateString('cs-CZ', { weekday: 'short' })}</span>
+                  <span className="text-xs font-bold">{new Date(date + 'T12:00:00').toLocaleDateString('cs-CZ', { day: 'numeric', month: 'numeric' })}</span>
                   {phasesForDay.length > 0 && (
                     <div className="mt-1 flex gap-1">
                       {phasesForDay.map((phase) => (
@@ -2223,6 +2216,7 @@ const EventDetailView = ({ backLabel }: { backLabel?: string } = {}) => {
 
       {timelogActions.dialog}
       <EventEditModal
+        role={role}
         editingEvent={editingEvent}
         onClose={() => setEditingEvent(null)}
         onChange={setEditingEvent}

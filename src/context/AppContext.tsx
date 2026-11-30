@@ -153,6 +153,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [eventsViewMode, setEventsViewMode] = useState<'list' | 'calendar'>(initialUiSession?.eventsViewMode ?? 'list');
   const [eventsCalendarMode, setEventsCalendarMode] = useState<'month' | 'week'>(initialUiSession?.eventsCalendarMode ?? 'month');
   const [eventsFilter, setEventsFilter] = useState<'upcoming' | 'past' | 'all'>(initialUiSession?.eventsFilter ?? 'all');
+  const [approvalEventId, setApprovalEventId] = useState<number | string | null>(null);
+  const [eventListDate, setEventListDate] = useState<string | null>(null);
   const [eventsCalendarDate, setEventsCalendarDate] = useState<string>(initialUiSession?.eventsCalendarDate ?? '');
 
   const navigateToTab = useCallback((tab: string) => {
@@ -284,6 +286,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setEventsViewMode(restoredState.eventsViewMode);
       setEventsCalendarMode(restoredState.eventsCalendarMode);
       setEventsFilter(restoredState.eventsFilter);
+      setApprovalEventId(null);
+      setEventListDate(null);
       setEventsCalendarDate(restoredState.eventsCalendarDate);
       pendingDeferredUiSession.current = null;
     }
@@ -400,7 +404,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     eventsViewMode, setEventsViewMode,
     eventsCalendarMode, setEventsCalendarMode,
     eventsFilter, setEventsFilter,
-    eventsCalendarDate, setEventsCalendarDate,
+    approvalEventId, setApprovalEventId, eventListDate, setEventListDate, eventsCalendarDate, setEventsCalendarDate,
     handleDelete,
   };
 

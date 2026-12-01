@@ -8,11 +8,13 @@ import StatusBadge from '../../components/shared/StatusBadge';
 import type { ShiftApprovalGroup } from './shift-approval-groups';
 import type { ShiftRoundAction } from './shift-round-history';
 
+import { CrewTimelogRow, type CrewTimelogListMode } from '../timelogs/components/CrewTimelogRow';
 import { TimelogSummaryCard } from '../timelogs/components/TimelogSummaryCard';
-import { displayTimelogHours, displayTimelogMoney, timelogPeriod } from '../timelogs/components/timelog-summary-format';
+import { crewTimelogPeriod, displayTimelogHours, displayTimelogMoney, timelogPeriod } from '../timelogs/components/timelog-summary-format';
 
-export function SharedApprovalCard({ group, contractors, events, canAct, onOpen, history = [], showPerson = true, canOpen = true, eventAction }: {
+export function SharedApprovalCard({ group, contractors, events, canAct, onOpen, history = [], showPerson = true, canOpen = true, eventAction, crewListMode }: {
   group: ShiftApprovalGroup; contractors: Contractor[]; events: Event[]; canAct: boolean;
+  crewListMode?: CrewTimelogListMode;
   eventAction?: (event: Event) => React.ReactNode;
   canOpen?: boolean; onOpen: (timelog: Timelog) => void; history?: ShiftRoundAction[]; showPerson?: boolean;
 }) {
@@ -39,7 +41,7 @@ export function SharedApprovalCard({ group, contractors, events, canAct, onOpen,
     ? () => onOpen(group.timelogs[0])
     : undefined;
 
-  return <TimelogSummaryCard label={`Společný výkaz ${contractor?.name ?? ''}`}
+  const detail = <TimelogSummaryCard label={`Společný výkaz ${contractor?.name ?? ''}`}
     person={showPerson ? { name: contractor?.name ?? 'Člen crew', initials: contractor?.ii, onOpen: open } : undefined}
     metadata={partCount > 1 ? `Společný výkaz · ${partCount} ${partCount < 5 ? 'části' : 'částí'}` : undefined}
     status={<StatusBadge status={group.round.status} />} hours={hours} amount={amount}
@@ -87,4 +89,16 @@ export function SharedApprovalCard({ group, contractors, events, canAct, onOpen,
       </div>
     </details>}
   </TimelogSummaryCard>;
+
+  if (!crewListMode) return detail;
+
+  const event = partCount === 1 ? parts[0]?.event : undefined;
+  const title = event?.name ?? 'Společný výkaz';
+  const descriptor = partCount > 1 ? `${partCount} ${partCount < 5 ? 'části' : 'částí'}` : event?.job;
+  return <CrewTimelogRow label={`Společný výkaz ${title}`} title={title}
+    period={[crewTimelogPeriod(group.timelogs), descriptor].filter(Boolean).join(' · ')}
+    status={group.round.status} mode={crewListMode} hours={hours}
+    amount={contractor && contractor.hasKnownRate !== false ? amount : null} onAction={open}>
+    {detail}
+  </CrewTimelogRow>;
 }

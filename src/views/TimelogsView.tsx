@@ -13,7 +13,7 @@ import { Contractor, Event, EventId, Timelog, TimelogDay } from '../types';
 import { calculateDayHours, calculateMealAllowance, calculateTotalHours, formatCurrency, formatShortDate, normalizeMealSelection } from '../utils';
 import StatusBadge from '../components/shared/StatusBadge';
 import { TimelogSummaryCard } from '../features/timelogs/components/TimelogSummaryCard';
-import { displayTimelogHours, timelogPeriod } from '../features/timelogs/components/timelog-summary-format';
+import { crewTimelogPeriod, displayTimelogHours, timelogPeriod } from '../features/timelogs/components/timelog-summary-format';
 import { getContractors, subscribeToCrewChanges } from '../features/crew/services/crew.service';
 import { useEventsQuery } from '../features/events/queries/useEventsQuery';
 import { useEventListDetails } from '../features/events/queries/useEventListDetails';
@@ -39,6 +39,10 @@ import { buildTimelogChangeSummary } from '../features/timelogs/services/timelog
 import { useTimelogsQuery } from '../features/timelogs/queries/useTimelogsQuery';
 import { canEditTimelog, canReviewEventReport, correctionReviewStatus, canSeeTimelogNote, canSubmitTimelog } from '../features/timelogs/services/timelog-permissions';
 import { useIsMobile } from '../hooks/use-mobile';
+import MobileSettingsButton from '../components/layout/MobileSettingsButton';
+import { NotificationBell } from '../features/notifications/NotificationCenter';
+import { CrewTimelogRow, type CrewTimelogListMode } from '../features/timelogs/components/CrewTimelogRow';
+import { MobileCrewTimelogToolbar } from '../features/timelogs/components/MobileCrewTimelogToolbar';
 import { MobileApprovalToolbar } from '../features/timelogs/components/MobileApprovalToolbar';
 import { MobileApprovalHistory } from '../features/timelogs/components/MobileApprovalHistory';
 import './approval-queue.css';
@@ -49,18 +53,8 @@ interface TimelogsViewProps {
 
 type ViewMode = 'event' | 'people';
 
-const getLatestTimelogDayDate = (timelogs: Array<{ days: Array<{ d: string }> }>) => {
-  const latestDate = timelogs
-    .flatMap((timelog) => timelog.days.map((day) => day.d))
-    .filter(date => date && isValid(parseISO(date)))
-    .sort()
-    .at(-1);
-  return latestDate ? parseISO(latestDate) : null;
-};
-
-const hasTimelogDayInRange = (timelog: { days: Array<{ d: string }> }, startDate: string, endDate: string) => (
-  timelog.days.some((day) => day.d >= startDate && day.d <= endDate)
-);
+const validTimelogDates = (report: Timelog) => report.days.map(day => day.d)
+  .filter(date => date && isValid(parseISO(date)));
 
 const formatTimelogCount = (count: number) => {
   if (count === 1) return '1 výkaz';
@@ -99,6 +93,7 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const [selectedPeriod, setTimelogPeriodMode] = useState<'all' | 'month' | 'latest'>(mobileApprovals ? 'latest' : 'all');
   const [selectedTimelogMonth, setSelectedTimelogMonth] = useState('');
+  const [crewInboxStatus, setCrewInboxStatus] = useState('all');
 
   const loadDependencies = useCallback(() => {
     const dependencies = getTimelogDependencies();
@@ -162,14 +157,26 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
 
   const isCrew = role === 'crew';
   const isCrewMineScope = scope === 'mine' && isCrew;
+  const mobileCrewMine = isMobile && isCrewMineScope;
+  const getCrewReportDates = useCallback((report: Timelog) => {
+    const dates = validTimelogDates(report);
+    if (dates.length) return dates;
+    const fallback = [findEvent(report)?.startDate, report.submittedAt, report.updatedAt]
+      .find(date => date && isValid(parseISO(date)));
+    return [fallback?.slice(0, 10) ?? format(new Date(), 'yyyy-MM-dd')];
+  }, [findEvent]);
   const baseTimelogs = useMemo(() => (
     scope === 'mine'
       ? timelogs.filter((timelog) => timelog.contractorProfileId === currentProfileId)
       : timelogs
   ), [currentProfileId, scope, timelogs]);
   const monthReports = mobileApprovals ? permittedReports : baseTimelogs;
-  const timelogMonthReferenceDate = useMemo(() => getLatestTimelogDayDate(monthReports), [monthReports]);
-  const timelogPeriodMode = selectedPeriod === 'latest' ? (timelogMonthReferenceDate ? 'month' : 'all') : selectedPeriod;
+  const timelogMonthReferenceDate = useMemo(() => {
+    const latest = monthReports.flatMap(mobileCrewMine ? getCrewReportDates : validTimelogDates).sort().at(-1);
+    return latest ? parseISO(latest) : null;
+  }, [getCrewReportDates, mobileCrewMine, monthReports]);
+  const timelogPeriodMode = mobileCrewMine || (selectedPeriod === 'latest' && timelogMonthReferenceDate) ? 'month'
+    : selectedPeriod === 'latest' ? 'all' : selectedPeriod;
   const selectedTimelogMonthDate = useMemo(() => {
     const reference = timelogMonthReferenceDate ?? new Date();
     const parsedDate = selectedTimelogMonth ? parseISO(selectedTimelogMonth) : reference;
@@ -180,16 +187,25 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
   const canFilterPeriod = isCrewMineScope || (scope === 'all' && role !== 'crew');
   const periodTimelogs = useMemo(() => (
     canFilterPeriod && timelogPeriodMode === 'month'
-      ? baseTimelogs.filter((timelog) => hasTimelogDayInRange(timelog, selectedTimelogMonthStart, selectedTimelogMonthEnd))
+      ? baseTimelogs.filter(timelog => (mobileCrewMine ? getCrewReportDates(timelog) : timelog.days.map(day => day.d))
+        .some(date => date >= selectedTimelogMonthStart && date <= selectedTimelogMonthEnd))
       : baseTimelogs
-  ), [baseTimelogs, canFilterPeriod, selectedTimelogMonthEnd, selectedTimelogMonthStart, timelogPeriodMode]);
+  ), [baseTimelogs, canFilterPeriod, getCrewReportDates, mobileCrewMine, selectedTimelogMonthEnd, selectedTimelogMonthStart, timelogPeriodMode]);
   const showingInbox = timelogFilter === 'inbox';
   const inbox = sharedApprovals.inboxFor(baseTimelogs);
   const waitingCount = searchQuery.trim() ? sharedApprovals.inboxFor(permittedReports).count : inbox.count;
   const visibleTimelogs = showingInbox ? baseTimelogs : timelogFilter === 'all'
     ? periodTimelogs
     : periodTimelogs.filter((timelog) => timelog.status === timelogFilter);
-  const filtered = showingInbox ? inbox.legacy : sharedApprovals.legacyOnly(visibleTimelogs);
+  const crewListMode: CrewTimelogListMode | undefined = mobileCrewMine ? showingInbox ? 'inbox' : 'history' : undefined;
+  const filteringCrewInbox = crewListMode === 'inbox' && crewInboxStatus !== 'all';
+  const filtered = showingInbox
+    ? filteringCrewInbox ? inbox.legacy.filter(report => report.status === crewInboxStatus) : inbox.legacy
+    : sharedApprovals.legacyOnly(visibleTimelogs);
+  const crewRounds = crewListMode === 'inbox'
+    ? filteringCrewInbox ? inbox.rounds.filter(group => group.round.status === crewInboxStatus) : inbox.rounds
+    : crewListMode === 'history' ? sharedApprovals.groupsFor(visibleTimelogs).rounds : [];
+  const crewVisibleCount = filtered.length + crewRounds.length;
   const managerEventView = scope === 'all' && !isCrew;
   const rounds = showingInbox ? inbox.rounds : managerEventView ? sharedApprovals.groupsFor(visibleTimelogs).rounds : undefined;
   const eventRounds = splitEventRounds(visibleTimelogs, managerEventView ? rounds ?? [] : [], sharedApprovals.scope?.source === 'local');
@@ -220,8 +236,9 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
     }
     setApprovalEventId(null);
   }, [approvalEventId, reportsLoaded, eventsQuery.data, eventsById, allByEvent, scopeKey, viewMode, setApprovalEventId]);
-  const empty = (mobileApprovals ? mobileListReady : reportsLoaded) && (showingInbox ? inbox.count === 0 : visibleTimelogs.length === 0);
-  const emptyMessage = showingInbox && !searchQuery.trim()
+  const empty = (mobileApprovals ? mobileListReady : reportsLoaded)
+    && (crewListMode ? crewVisibleCount === 0 : showingInbox ? inbox.count === 0 : visibleTimelogs.length === 0);
+  const emptyMessage = showingInbox && !filteringCrewInbox && !searchQuery.trim()
     ? 'Žádné výkazy teď nečekají na tebe.'
     : 'Žádné záznamy pro tento filtr';
   const title = scope === 'mine' ? 'Moje výkazy' : 'Schvalování';
@@ -520,31 +537,23 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
   const renderOriginalTimelog = (timelog: Timelog, withinEvent = false) => {
     const contractor = findContractor(timelog.contractorProfileId);
     const event = findEvent(timelog);
-    if (!event || !contractor) return null;
-    const name = contractor.name;
+    if (!crewListMode && (!event || !contractor)) return null;
+    const title = event?.name ?? 'Akce není dostupná';
+    const name = contractor?.name ?? 'Člen Crew';
     const hours = calculateTotalHours(timelog.days);
-    const meals = calculateMealAllowance(timelog.days, { enabled: Boolean(event.mealAllowanceEnabled) });
+    const meals = calculateMealAllowance(timelog.days, { enabled: Boolean(event?.mealAllowanceEnabled) });
+    const amount = contractor && contractor.hasKnownRate !== false ? hours * contractor.rate + timelog.km * KM_RATE + meals : null;
     const changes = buildTimelogChangeSummary(timelog);
     const showConfirmation = isCrewMineScope && timelog.status === 'pending_crew_confirmation' && changes.length > 0;
-    return <TimelogSummaryCard key={timelog.supabaseId ?? timelog.id}
-      label={`Výkaz ${event.name} – ${name}`}
-      person={isCrewMineScope ? undefined : { name, initials: contractor?.ii,
-        nameControl: scope === 'all' && !isCrew && !withinEvent ? <PersonReviewTrigger
-          key={JSON.stringify([scopeKey, timelog.supabaseId ?? timelog.id, event.supabaseId ?? event.id, timelog.contractorProfileId, timelog.status])}
-          person={name} role={role} event={event} busy={isTimelogActionPending} openRound={() => openRound(timelog)}
-          renderReview={() => renderReview(timelog, event)} /> : undefined }}
-      status={<StatusBadge status={timelog.status} label={getTimelogStatusLabel(timelog.status, isCrewMineScope)} />}
-      hours={hours} amount={contractor && contractor.hasKnownRate !== false ? hours * contractor.rate + timelog.km * KM_RATE + meals : null}
-      entries={[{ id: String(timelog.id), name: withinEvent ? undefined : event.name,
-        job: withinEvent ? undefined : event.job, period: timelogPeriod(timelog), client: withinEvent ? undefined : event.client,
-        supplement: <>{renderApprovalAssignee(timelog, event)}
-          {(timelog.km > 0 || meals > 0) && <p className="mt-1 text-[11px] text-[color:var(--nodu-text-soft)]">
-            {timelog.km > 0 && `Cestovné ${timelog.km.toLocaleString('cs-CZ')} km`}
-            {timelog.km > 0 && meals > 0 && ' · '}
-            {meals > 0 && `Stravné ${formatCurrency(meals)}`}
-          </p>}
-        </> }]}
-    >
+    const supplement = <>
+      {event && renderApprovalAssignee(timelog, event)}
+      {(timelog.km > 0 || meals > 0) && <p className="mt-1 text-[11px] text-[color:var(--nodu-text-soft)]">
+        {timelog.km > 0 && `Cestovné ${timelog.km.toLocaleString('cs-CZ')} km`}
+        {timelog.km > 0 && meals > 0 && ' · '}
+        {meals > 0 && `Stravné ${formatCurrency(meals)}`}
+      </p>}
+    </>;
+    const details = <>
       {showConfirmation && <div className="mt-2 rounded-xl border border-[color:rgb(var(--nodu-accent-rgb)/0.24)] bg-[color:rgb(var(--nodu-accent-rgb)/0.07)] p-2 text-xs">
         <div className="flex flex-wrap justify-between gap-1 font-semibold text-[color:var(--nodu-accent)]"><span>{correctionReviewStatus(timelog) === 'pending_coo' ? 'Upraveno COO' : 'Upraveno CH'}</span><span>Čeká na tvoje potvrzení</span></div>
         <div className="mt-1 space-y-1">{changes.slice(0, 2).map((change) => <div key={change}>{change}</div>)}
@@ -558,10 +567,35 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
         <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-xs font-medium text-[color:var(--nodu-text-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[color:var(--nodu-accent)] [&::-webkit-details-marker]:hidden">
           Dny výkazu ({timelog.days.length})<ChevronDown size={14} aria-hidden="true" className="transition-transform group-open/days:rotate-180" />
         </summary>
-        <div className="space-y-2 pb-2">{timelog.days.map((day, index) => renderTimelogDayRow(timelog.id, day, index, Boolean(event.mealAllowanceEnabled)))}</div>
+        <div className="space-y-2 pb-2">{timelog.days.map((day, index) => renderTimelogDayRow(timelog.id, day, index, Boolean(event?.mealAllowanceEnabled)))}</div>
         {showTimelogNotes && timelog.note && <p className="pb-2 text-xs italic text-[color:var(--nodu-text-soft)]">"{timelog.note}"</p>}
       </details>
       {renderRowActions(timelog)}
+    </>;
+
+    if (crewListMode) return <CrewTimelogRow key={timelog.supabaseId ?? timelog.id}
+      label={`Výkaz ${title} – ${name}`} title={title} status={timelog.status} mode={crewListMode}
+      hours={hours} amount={amount} period={[crewTimelogPeriod([timelog]), event?.job].filter(Boolean).join(' · ')}
+      onAction={event && timelog.status !== 'pending_crew_confirmation' && canEditTimelog(timelog, role, currentProfileId, event)
+        ? () => setEditingTimelog(timelog) : undefined}>
+      {event?.client && <p className="text-xs text-[var(--nodu-text-soft)]">{event.client}</p>}
+      {supplement}{details}
+    </CrewTimelogRow>;
+
+    return <TimelogSummaryCard key={timelog.supabaseId ?? timelog.id}
+      label={`Výkaz ${title} – ${name}`}
+      person={isCrewMineScope ? undefined : { name, initials: contractor?.ii,
+        nameControl: scope === 'all' && !isCrew && !withinEvent && event ? <PersonReviewTrigger
+          key={JSON.stringify([scopeKey, timelog.supabaseId ?? timelog.id, event.supabaseId ?? event.id, timelog.contractorProfileId, timelog.status])}
+          person={name} role={role} event={event} busy={isTimelogActionPending} openRound={() => openRound(timelog)}
+          renderReview={() => renderReview(timelog, event)} /> : undefined }}
+      status={<StatusBadge status={timelog.status} label={getTimelogStatusLabel(timelog.status, isCrewMineScope)} />}
+      hours={hours} amount={amount}
+      entries={[{ id: String(timelog.id), name: withinEvent ? undefined : title,
+        job: withinEvent ? undefined : event?.job, period: timelogPeriod(timelog), client: withinEvent ? undefined : event?.client,
+        supplement }]}
+    >
+      {details}
     </TimelogSummaryCard>;
   };
 
@@ -569,16 +603,30 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
   const compactQueue = mobileApprovals && showingInbox && viewMode === 'event' && groupedByEvent.length >= 5;
   const mobileList = mobileApprovals && !detailOpen;
   return (
-    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-approval-queue-shell={mobileApprovals || undefined}>
+    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-approval-queue-shell={mobileApprovals || mobileCrewMine || undefined}
+      className={mobileCrewMine ? 'crew-timelogs' : undefined}>
+      {mobileCrewMine && <header className="approval-list-header">
+        <img src="/nodu-mark.svg" alt="" /><h1>{title}</h1><span>{ROLE_SHORT_LABELS[role]}</span>
+        <div className="crew-timelogs-header-actions"><NotificationBell /><MobileSettingsButton /></div>
+      </header>}
       {mobileList && <header className="approval-list-header">
         <img src="/nodu-mark.svg" alt="" /><h1>{title}</h1><span>{ROLE_SHORT_LABELS[role]}</span>
       </header>}
-      <div className={mobileList ? 'approval-list-body' : undefined} data-compact={compactQueue || undefined}>
+      <div className={mobileCrewMine ? 'crew-timelogs-body' : mobileList ? 'approval-list-body' : undefined} data-compact={compactQueue || undefined}>
       {mobileList && <MobileApprovalToolbar role={role} inbox={showingInbox} waitingCount={mobileListReady ? waitingCount : undefined}
         onTab={selectTimelogFilter} search={searchQuery} onSearch={setSearchQuery} grouping={viewMode} onGrouping={setViewMode}
         compact={compactQueue} events={groupedByEvent.length} month={selectedTimelogMonthDate} byMonth={timelogPeriodMode === 'month'}
         onPeriod={setTimelogPeriodMode} moveMonth={moveTimelogMonth} status={timelogFilter} statuses={filterOptions} onStatus={selectTimelogFilter} />}
-      {!detailOpen && !mobileList && <div className="mb-6 space-y-4">
+      {mobileCrewMine && <MobileCrewTimelogToolbar
+        inbox={showingInbox} waitingCount={reportsLoaded ? waitingCount : undefined}
+        countLabel={reportsLoaded ? formatTimelogCount(crewVisibleCount) : undefined}
+        onTab={selectTimelogFilter} month={selectedTimelogMonthDate} moveMonth={moveTimelogMonth}
+        status={showingInbox ? crewInboxStatus : activeFilter.id}
+        statuses={showingInbox ? filterOptions.filter(option => option.id === 'all' || option.id === 'draft'
+          || option.id === 'pending_crew_confirmation' || option.id === 'rejected') : filterOptions}
+        onStatus={showingInbox ? setCrewInboxStatus : selectTimelogFilter}
+      />}
+      {!detailOpen && !mobileList && !mobileCrewMine && <div className="mb-6 space-y-4">
         <h1 className="pr-12 text-2xl font-semibold tracking-[-0.03em] text-[color:var(--nodu-text)]">{title}</h1>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div role="group" aria-label="Zobrazení výkazů" className="inline-flex max-w-full rounded-[18px] border border-[color:var(--nodu-border)] bg-[color:var(--nodu-paper-strong)] p-1">
@@ -721,14 +769,14 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
         </section>}
       </div>}
 
-      {((!timelogsQuery.data && sharedApprovals.ready) || (timelogsQuery.isError && (mobileList || !timelogsQuery.data))) && <p role="status" className="mb-3 text-sm text-[color:var(--nodu-text-soft)]">
+      {((!timelogsQuery.data && sharedApprovals.ready) || (timelogsQuery.isError && (mobileList || mobileCrewMine || !timelogsQuery.data))) && <p role="status" className="mb-3 text-sm text-[color:var(--nodu-text-soft)]">
         {timelogsQuery.isError ? 'Výkazy se nepodařilo načíst.' : 'Načítám výkazy…'}
       </p>}
       {mobileList && (eventsQuery.isError || (!eventsQuery.data && timelogsQuery.data)) && <p role="status" className="text-sm text-[var(--nodu-text-soft)]">
         {eventsQuery.isError ? 'Akce se nepodařilo načíst.' : 'Načítám akce…'}
       </p>}
-      {!detailOpen && sharedApprovals.cards(visibleTimelogs, managerEventView ? eventRounds.separate : rounds,
-        scope === 'all' && !isCrew ? renderExport : undefined)}
+      {!detailOpen && sharedApprovals.cards(visibleTimelogs, crewListMode ? crewRounds : managerEventView ? eventRounds.separate : rounds,
+        scope === 'all' && !isCrew ? renderExport : undefined, crewListMode)}
 
       {scope === 'all' && viewMode === 'event' ? (
         <div className={mobileList ? 'approval-event-list' : 'space-y-4'}>
@@ -851,7 +899,7 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
           {empty && <p className="p-6 text-center text-sm">{emptyMessage}</p>}
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className={mobileCrewMine ? undefined : 'space-y-3'}>
           {filtered.map((timelog) => renderOriginalTimelog(timelog))}
 
           {empty && (

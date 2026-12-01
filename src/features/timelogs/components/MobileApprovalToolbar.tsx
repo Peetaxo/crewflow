@@ -7,13 +7,24 @@ import type { Role } from '../../../types';
 
 type Grouping = 'event' | 'people';
 
-function SelectChip({ icon, label, current, value, children, onChange }: {
+export function SelectChip({ icon, label, current, value, children, onChange }: {
   icon: ReactNode; label: string; current: string; value: string; children: ReactNode; onChange: (value: string) => void;
 }) {
   return <label className="approval-filter-chip">
     {icon}<span>{current}</span><ChevronDown size={12} aria-hidden="true" />
     <select aria-label={label} value={value} onChange={e => onChange(e.target.value)}>{children}</select>
   </label>;
+}
+
+export function TimelogListTabs({ inbox, waitingCount, onTab }: {
+  inbox: boolean; waitingCount?: number; onTab: (tab: 'all' | 'inbox') => void;
+}) {
+  return <div className="approval-list-segment" role="group" aria-label="Zobrazení výkazů">
+    <button type="button" aria-pressed={inbox} onClick={() => onTab('inbox')}>
+      Čeká na mě{waitingCount !== undefined && ` (${waitingCount})`}
+    </button>
+    <button type="button" aria-pressed={!inbox} onClick={() => onTab('all')}>Všechny výkazy</button>
+  </div>;
 }
 
 interface Props {
@@ -51,12 +62,7 @@ export function MobileApprovalToolbar(props: Props) {
   const chipStatus = status && status.id !== 'all' ? status.label : 'Všechny stavy';
 
   return <div className="approval-list-toolbar">
-    <div className="approval-list-segment" role="group" aria-label="Zobrazení výkazů">
-      <button type="button" aria-pressed={props.inbox} onClick={() => props.onTab('inbox')}>
-        Čeká na mě{props.waitingCount !== undefined && ' (' + props.waitingCount + ')'}
-      </button>
-      <button type="button" aria-pressed={!props.inbox} onClick={() => props.onTab('all')}>Všechny výkazy</button>
-    </div>
+    <TimelogListTabs inbox={props.inbox} waitingCount={props.waitingCount} onTab={props.onTab} />
     <label className="approval-list-search"><Search size={16} aria-hidden="true" />
       <input type="search" aria-label="Hledat výkaz" placeholder="Akce, jméno nebo číslo zakázky" value={props.search}
         onChange={e => props.onSearch(e.target.value)} />

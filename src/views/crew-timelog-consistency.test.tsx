@@ -21,17 +21,13 @@ vi.mock('../features/timelogs/services/timelogs.service', () => ({ getTimelogDep
 vi.mock('../features/timelogs/hooks/useTimelogApprovalActions', () => ({ useTimelogApprovalActions: () => ({ dialog: null, execute: vi.fn(), isPending: false }) }));
 vi.mock('../features/shift-workflows/useSharedApprovals', () => ({ useSharedApprovals: () => ({
   inboxFor: () => ({ count: 0, legacy: [], rounds: [] }),
-  cards: () => null, legacyOnly: (reports: Timelog[]) => reports, reviewSelection: () => false,
+  cards: () => null, groupsFor: () => ({ rounds: [] }), legacyOnly: (reports: Timelog[]) => reports, reviewSelection: () => false,
 }) }));
 vi.mock('recharts', async (importOriginal) => ({ ...await importOriginal<typeof import('recharts')>(), ResponsiveContainer: () => null }));
 
 const report = (id: number, date: string, status: Timelog['status']): Timelog => ({
   id, eid: id, contractorProfileId: 'crew-1', status, days: [{ d: date, f: '09:00', t: '13:00', type: 'provoz' }], km: 0, note: '',
 });
-
-const openStatusOptions = () => {
-  if (data.mobile) fireEvent.click(screen.getByRole('button', { name: /^Filtr výkazů:/ }));
-};
 
 describe('Crew overview and reports consistency', () => {
   beforeEach(() => {
@@ -46,8 +42,8 @@ describe('Crew overview and reports consistency', () => {
   });
   afterEach(cleanup);
 
-  it.each([true, false])('defaults to the same all-period report scope as the overview (mobile=%s)', mobile => {
-    data.mobile = mobile;
+  it('defaults to the same all-period report scope as the overview on desktop', () => {
+    data.mobile = false;
     const overview = render(<MyShiftsView />);
     fireEvent.click(screen.getByRole('button', { name: 'Všechny moje výkazy' }));
     const summary = screen.getByRole('region', { name: 'Výkazy' });
@@ -58,7 +54,6 @@ describe('Crew overview and reports consistency', () => {
 
     render(<TimelogsView scope="mine" />);
     expect(screen.getByRole('button', { name: 'Všechna období', pressed: true })).toBeInTheDocument();
-    openStatusOptions();
     expect(screen.getByRole('button', { name: 'Čeká na kontrolu 3' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Schváleno 2' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Fakturováno 1' })).toBeInTheDocument();
@@ -66,12 +61,11 @@ describe('Crew overview and reports consistency', () => {
     expect(screen.queryByText('Akce 9')).not.toBeInTheDocument();
   });
 
-  it.each([true, false])('applies a month only when selected and restores all months (mobile=%s)', mobile => {
-    data.mobile = mobile;
+  it('applies a month only when selected and restores all months on desktop', () => {
+    data.mobile = false;
     render(<TimelogsView scope="mine" />);
     fireEvent.click(screen.getByRole('button', { name: 'Po měsících' }));
     expect(screen.getByText('srpen 2026')).toBeInTheDocument();
-    openStatusOptions();
     expect(screen.getByRole('button', { name: 'Čeká na kontrolu 2' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Schváleno 0' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Předchozí měsíc výkazů' }));
@@ -80,6 +74,23 @@ describe('Crew overview and reports consistency', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Všechna období' }));
     expect(screen.getByRole('button', { name: 'Čeká na kontrolu 3' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Schváleno 2' })).toBeInTheDocument();
+  });
+
+  it('opens the latest month of the current Crew member and browses earlier months', () => {
+    data.mobile = true;
+    render(<TimelogsView scope="mine" />);
+    expect(screen.getByText('Srpen 2026')).toBeInTheDocument();
+    expect(screen.getByText('2 výkazy')).toBeInTheDocument();
+    expect(screen.getByText('Akce 2')).toBeInTheDocument();
+    expect(screen.queryByText('Akce 9')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Všechna období' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Předchozí měsíc výkazů' }));
+    expect(screen.getByText('Červenec 2026')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Stav výkazů' }), { target: { value: 'approved' } });
+    expect(screen.getByText('1 výkaz')).toBeInTheDocument();
+    expect(screen.getByText('Akce 7')).toBeInTheDocument();
+    expect(screen.queryByText('Akce 5')).not.toBeInTheDocument();
   });
 
   it('shows approved, invoiced, and paid reports together in the explicitly labeled category', async () => {

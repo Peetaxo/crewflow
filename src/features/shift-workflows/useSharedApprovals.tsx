@@ -6,6 +6,7 @@ import { useEventsQuery } from '../events/queries/useEventsQuery';
 import { useShiftWorkflows } from './useShiftWorkflows';
 import { localShiftWorkflowId } from './shift-workflows.local';
 import { selectShiftReviewTarget } from './shift-approval-groups';
+import type { CrewTimelogListMode } from '../timelogs/components/CrewTimelogRow';
 import { SharedApprovalCard } from './SharedApprovalCard';
 import { readShiftRoundHistory, type ShiftRoundAction } from './shift-round-history';
 import { compareShiftWorkflowTimestamps } from './shift-workflow-time';
@@ -61,7 +62,7 @@ export function useSharedApprovals(timelogs: Timelog[], events: Event[], contrac
   };
   const inboxFor = (visible: Timelog[]) => getApprovalInbox(visible, allTimelogs, reviewReady ? snapshot?.rounds : undefined, scope);
   const legacyOnly = (visible: Timelog[]) => snapshot ? groupsFor(visible).legacy : [];
-  const cards = (visible: Timelog[], rounds = groupsFor(visible).rounds, eventAction?: (event: Event) => React.ReactNode) => <>
+  const cards = (visible: Timelog[], rounds = groupsFor(visible).rounds, eventAction?: (event: Event) => React.ReactNode, crewListMode?: CrewTimelogListMode) => <>
     {(!snapshot || workflows.query.isError) && <p role="status" className="mb-3 text-sm">{workflows.query.isError
       ? 'Společné výkazy se nepodařilo načíst. Obnovte data před rozhodnutím.'
       : 'Načítám společné výkazy…'}</p>}
@@ -71,7 +72,7 @@ export function useSharedApprovals(timelogs: Timelog[], events: Event[], contrac
           || (group.round.workflowId !== null && round.workflowId === group.round.workflowId)
           || round.timelogIds.some((id) => group.round.timelogIds.includes(id))
           || round.eventIds.some((id) => group.round.eventIds.includes(id)))).map((round) => round.id));
-      return <SharedApprovalCard key={group.round.id} group={group} contractors={people}
+      return <SharedApprovalCard key={group.round.id} group={group} contractors={people} crewListMode={crewListMode}
         events={canonicalEvents} eventAction={eventAction && (canonicalEvent => {
           const event = local ? allEvents.find(candidate => candidate.id === canonicalEvent.id) : canonicalEvent;
           return event && eventAction(event);

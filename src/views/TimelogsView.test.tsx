@@ -586,7 +586,7 @@ describe('TimelogsView', () => {
     expect(screen.getByText('Žádné záznamy pro tento filtr')).toBeInTheDocument();
   });
 
-  it('keeps the inbox rows compact and exposes actions only after opening a report', async () => {
+  it('opens each compact inbox report directly in the existing editor', async () => {
     mobileMockState.isMobile = true;
     mockExternalApprovalModules();
     const reports = [mixedMineTimelogs[0], mixedMineTimelogs[1], { ...pendingCrewConfirmationTimelogs[0], id: 8 }];
@@ -606,18 +606,16 @@ describe('TimelogsView', () => {
     for (const status of ['Koncept', 'Vráceno k opravě', 'Čeká na tvoje potvrzení']) {
       const row = reportRow(status);
       expect(row.getAllByRole('button')).toHaveLength(1);
-      expect(row.getByRole('button', { name: /^Otevřít výkaz/, expanded: false })).toBeInTheDocument();
+      expect(row.getByRole('button', { name: /^Otevřít výkaz/ })).toHaveAttribute('aria-haspopup', 'dialog');
     }
 
     const draft = reportRow('Koncept');
     fireEvent.click(draft.getByRole('button', { name: /^Otevřít výkaz/ }));
-    fireEvent.click(draft.getByRole('button', { name: 'Upravit' }));
     expect(mockContext.setEditingTimelog).toHaveBeenLastCalledWith(reports[0]);
 
     const confirmation = reportRow('Čeká na tvoje potvrzení');
     fireEvent.click(confirmation.getByRole('button', { name: /^Otevřít výkaz/ }));
-    expect(confirmation.getByText('20. 4. Čas 09:00–14:00 -> 09:00–15:00')).toBeInTheDocument();
-    expect(confirmation.getByRole('button', { name: 'Potvrdit a odeslat' })).toBeInTheDocument();
+    expect(mockContext.setEditingTimelog).toHaveBeenLastCalledWith(reports[2]);
 
     fireEvent.change(screen.getByRole('combobox', { name: 'Stav výkazů' }), { target: { value: 'rejected' } });
     expect(inbox).toHaveAttribute('aria-pressed', 'true');
@@ -625,7 +623,6 @@ describe('TimelogsView', () => {
     expect(screen.queryByText('Koncept', { exact: true })).not.toBeInTheDocument();
     const returned = reportRow('Vráceno k opravě');
     fireEvent.click(returned.getByRole('button', { name: /^Otevřít výkaz/ }));
-    fireEvent.click(returned.getByRole('button', { name: 'Upravit' }));
     expect(mockContext.setEditingTimelog).toHaveBeenLastCalledWith(reports[1]);
   });
 
@@ -836,7 +833,11 @@ describe('TimelogsView', () => {
     const summary = mobile ? card : within(card).getByRole('region', { name: 'Souhrn výkazu' });
     expect(within(summary).getByText('11 h')).toBeInTheDocument();
     expect(within(summary).getByText('2 750 Kč')).toBeInTheDocument();
-    if (mobile) fireEvent.click(within(card).getByRole('button', { name: /Otevřít výkaz Ploom Chodov/ }));
+    if (mobile) {
+      fireEvent.click(within(card).getByRole('button', { name: /Otevřít výkaz Ploom Chodov/ }));
+      expect(mockContext.setEditingTimelog).toHaveBeenCalledWith(report);
+      return;
+    }
     const details = within(card).getByText('Dny výkazu (2)').closest('details');
     expect(details).not.toHaveAttribute('open');
     expect(within(card).getByText('09:00 - 14:00')).not.toBeVisible();
@@ -847,7 +848,7 @@ describe('TimelogsView', () => {
     expect(mockContext.setEditingTimelog).toHaveBeenCalledWith(report);
   });
 
-  it('shows Crew which CH changes are waiting for confirmation on mobile cards', async () => {
+  it('opens the report awaiting Crew confirmation directly from the mobile history', async () => {
     mobileMockState.isMobile = true;
     mockExternalApprovalModules();
 
@@ -876,9 +877,8 @@ describe('TimelogsView', () => {
     render(<TimelogsView scope="mine" />);
 
     fireEvent.click(screen.getByRole('button', { name: /Otevřít výkaz Ploom Chodov/ }));
-    expect(screen.getByText('Upraveno CH')).toBeInTheDocument();
-    expect(screen.getAllByText('Čeká na tvoje potvrzení').length).toBeGreaterThan(0);
-    expect(screen.getByText('20. 4. Čas 09:00–14:00 -> 09:00–15:00')).toBeInTheDocument();
+    expect(screen.getByText('Čeká na tvoje potvrzení')).toBeInTheDocument();
+    expect(mockContext.setEditingTimelog).toHaveBeenCalledWith(pendingCrewConfirmationTimelogs[0]);
   });
 
   it('shows CrewHead that Crew confirmed a previous correction without exposing it to COO', async () => {

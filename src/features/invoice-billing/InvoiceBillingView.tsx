@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { useBillingActors } from './useBillingActors';
 import { toast } from 'sonner';
+import MobileCrewPageHeader from '../../components/layout/MobileCrewPageHeader';
+import { useIsMobile } from '../../hooks/use-mobile';
 import { Button } from '../../components/ui/button';
 import { useAppContext } from '../../context/useAppContext';
 import { useInvoicesQuery } from '../invoices/queries/useInvoicesQuery';
@@ -14,7 +16,7 @@ import { BillingOperationFeedback } from './BillingOperationFeedback';
 import { BillingPrepareSelection } from './BillingPrepareSelection';
 import { makeBillingCommand, type BillingCommand } from './service';
 import styles from './BillingPresentation.module.css';
-function BillingContents({ billing, scope }: { billing: BillingController; scope: 'all' | 'mine' }) {
+function BillingContents({ billing, scope, mobileCrew }: { billing: BillingController; scope: 'all' | 'mine'; mobileCrew: boolean }) {
   const actual = useInvoicesQuery(); const context = useAppContext(); const [busy, setBusy] = useState(false);
   const actorQuery = useBillingActors();
   const actors = actorQuery.error ? [] : actorQuery.data ?? [];
@@ -42,7 +44,7 @@ function BillingContents({ billing, scope }: { billing: BillingController; scope
   };
   const locked = busy || billing.saving || billing.canRetry;
   return <div className={styles.view}>
-    <header className={styles.pageHeader}><div><div className="nodu-dashboard-kicker">Billing</div><h1>{scope === 'mine' ? 'Moje faktury' : 'Faktury'}</h1><p>Schválené podklady, originály a vystavené faktury.</p></div><Button variant="outline" onClick={onSettings}>Nastavení → Fakturace</Button></header>
+    <header className={styles.pageHeader}>{!mobileCrew && <div><div className="nodu-dashboard-kicker">Billing</div><h1>{scope === 'mine' ? 'Moje faktury' : 'Faktury'}</h1><p>Schválené podklady, originály a vystavené faktury.</p></div>}<Button variant="outline" onClick={onSettings}>Nastavení → Fakturace</Button></header>
     <details className={styles.guide}><summary>Jak funguje fakturace</summary><p>Po finálním schválení celého výkazu vznikne přesný podklad. Crew zvolí originál PDF nebo vystavení svým jménem.</p></details>
     <BillingOperationFeedback billing={billing} />
     {billing.query.error && <p role="alert">Podklady se nepodařilo načíst. <Button onClick={() => { void billing.reload().catch(() => {}); }}>Obnovit podklady</Button></p>}
@@ -72,5 +74,12 @@ function BillingContents({ billing, scope }: { billing: BillingController; scope
 }
 export default function InvoiceBillingView({ scope = 'all' }: { scope?: 'all' | 'mine' }) {
   const billing = useBilling();
-  return billing.ready ? <BillingContents key={billing.scopeKey} billing={billing} scope={scope} /> : <p>Načítám přihlášení…</p>;
+  const isMobile = useIsMobile();
+  const mobileCrew = isMobile && scope === 'mine' && billing.scope.role === 'crew';
+  return <>
+    {mobileCrew && <MobileCrewPageHeader title="Moje faktury" />}
+    <div className={mobileCrew ? 'mt-4' : undefined}>
+      {billing.ready ? <BillingContents key={billing.scopeKey} billing={billing} scope={scope} mobileCrew={mobileCrew} /> : <p>Načítám přihlášení…</p>}
+    </div>
+  </>;
 }

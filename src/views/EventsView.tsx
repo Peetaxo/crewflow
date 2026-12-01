@@ -28,6 +28,7 @@ import { eventOccursOnDate } from '../utils';
 import { resolveEventScheduleDay } from '../features/events/services/event-schedule';
 import { Button } from '../components/ui/button';
 import EventDetailView from './EventDetailView';
+import MobileCrewPageHeader from '../components/layout/MobileCrewPageHeader';
 import MobileEventsHeader, { type MobileCrewEventFilter } from '../features/events/components/MobileEventsHeader';
 import EventEditModal from '../components/modals/EventEditModal';
 import { useEventsQuery } from '../features/events/queries/useEventsQuery';
@@ -629,6 +630,7 @@ const EventsOverview = ({ selection = null }: { selection?: MobileWorkflowSelect
       className={selectionActive ? 'nodu-workflow-selection nodu-mobile-workflow-selection' : undefined}
       data-workflow-start-date={selectionActive ? selectionTimeline.startDate : undefined}
     >
+      {isMobileCrewEventFeed && <MobileCrewPageHeader title="Akce" />}
       <div data-workflow-toolbar-space={selectionActive ? '' : undefined} className={selectionActive && !isMobileEventFeed ? 'nodu-workflow-selection__toolbar-space' : undefined}>
       <div data-workflow-toolbar={selectionActive ? '' : undefined} className={isMobileEventFeed ? 'nodu-mobile-events-toolbar' : 'mb-5 grid grid-cols-1 gap-4 lg:grid-cols-[1fr_auto_1fr] lg:items-start'}>
         <div className="flex min-w-0 flex-1 flex-col gap-3">

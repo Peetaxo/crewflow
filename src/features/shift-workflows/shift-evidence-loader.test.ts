@@ -65,6 +65,18 @@ describe('shared evidence loader', () => {
     mocks.generation.mockReturnValueOnce(1).mockReturnValue(2);
     await expect(loadShiftEvidenceData(scope, opened(), async () => snapshot(), new AbortController().signal)).rejects.toThrow();
   });
+  it('allows the owner to read a unique historical report without a current assignment from Moje výkazy', async () => {
+    const report = { ...opened(), status: 'approved' as const };
+    const read = async () => ({ ...snapshot(), assignedEventIds: [] });
+    mocks.reports.mockResolvedValueOnce([report]);
+    const data = await loadShiftEvidenceData(scope, report, read, new AbortController().signal, true);
+    expect(data.context.timelogs).toEqual([report]);
+    expect(data.context.eventIds).toEqual([id(31)]);
+    expect(data.legacy).toBe(false);
+
+    await expect(loadShiftEvidenceData(scope, opened(), read, new AbortController().signal, true)).rejects.toThrow();
+  });
+
   it('marks only genuinely old unlinked pending evidence for legacy compatibility', async () => {
     mocks.reports.mockResolvedValue([{ ...reports[0], status: 'pending_ch' }]);
     const snap = { ...snapshot(), workflows: [], assignedEventIds: [id(31)] };

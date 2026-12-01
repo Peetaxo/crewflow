@@ -8,7 +8,7 @@ import { displayTimelogHours, displayTimelogMoney } from './timelog-summary-form
 export type CrewTimelogListMode = 'inbox' | 'history';
 
 export function CrewTimelogRow({
-  label, title, period, hours, amount, status, mode, children,
+  label, title, period, hours, amount, status, mode, onOpen, children,
 }: {
   label: string;
   title: string;
@@ -17,6 +17,7 @@ export function CrewTimelogRow({
   amount: number | null;
   status: TimelogStatus;
   mode: CrewTimelogListMode;
+  onOpen?: () => void;
   children: ReactNode;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -30,14 +31,15 @@ export function CrewTimelogRow({
   </span>;
 
   return <section aria-label={label} className="crew-timelog-row">
-    <button type="button" className="crew-timelog-row-toggle" aria-expanded={expanded}
-      aria-label={`${expanded ? 'Sbalit' : 'Otevřít'} výkaz ${title}`}
-      onClick={() => setExpanded(open => !open)}>
+    <button type="button" className="crew-timelog-row-toggle" aria-expanded={onOpen ? undefined : expanded}
+      aria-haspopup={onOpen ? 'dialog' : undefined}
+      aria-label={`${expanded && !onOpen ? 'Sbalit' : 'Otevřít'} výkaz ${title}`}
+      onClick={onOpen ?? (() => setExpanded(open => !open))}>
       {heading}
       <span className="crew-timelog-row-bottom">
         {badge}<ChevronRight size={16} aria-hidden="true" className={expanded ? 'rotate-90' : undefined} />
       </span>
     </button>
-    {expanded && <div className="crew-timelog-row-detail">{children}</div>}
+    {!onOpen && expanded && <div className="crew-timelog-row-detail">{children}</div>}
   </section>;
 }

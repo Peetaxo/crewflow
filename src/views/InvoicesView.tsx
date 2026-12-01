@@ -1,3 +1,5 @@
+import MobileCrewPageHeader from '../components/layout/MobileCrewPageHeader';
+import { useIsMobile } from '../hooks/use-mobile';
 import { appDataSource } from '../lib/app-config';
 import InvoiceBillingView from '../features/invoice-billing/InvoiceBillingView';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -139,6 +141,7 @@ export const LegacyInvoicesView = ({ scope = 'all' }: InvoicesViewProps) => {
     [approvalDocuments],
   );
   const isCrew = role === 'crew';
+  const mobileCrew = useIsMobile() && isCrew && scope === 'mine';
 
   const getApprovalIndicator = (invoiceId: string): InvoiceApprovalIndicator => (
     approvalIndicators.get(invoiceId) ?? {
@@ -262,7 +265,8 @@ export const LegacyInvoicesView = ({ scope = 'all' }: InvoicesViewProps) => {
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-      <div className="mb-4 flex items-center justify-between">
+      {mobileCrew && <div className="mb-4"><MobileCrewPageHeader title="Moje faktury" /></div>}
+      {!mobileCrew && <div className="mb-4 flex items-center justify-between">
         <div>
           <div className="nodu-dashboard-kicker">Billing</div>
           <h1 className="text-2xl font-semibold tracking-[-0.03em] text-[color:var(--nodu-text)]">{scope === 'mine' ? 'Moje faktury' : 'Faktury'}</h1>
@@ -279,7 +283,7 @@ export const LegacyInvoicesView = ({ scope = 'all' }: InvoicesViewProps) => {
         ) : (
           <StatusBadge status="approved" label="Přehled faktur" />
         )}
-      </div>
+      </div>}
 
       <div className="mb-4 rounded-[22px] border border-[color:rgb(var(--nodu-accent-rgb)/0.18)] bg-[color:rgb(var(--nodu-accent-rgb)/0.08)] p-4">
         <div className="mb-1 flex items-center gap-2 text-xs font-semibold text-[color:var(--nodu-accent)]">

@@ -62,7 +62,8 @@ export function useSharedApprovals(timelogs: Timelog[], events: Event[], contrac
   };
   const inboxFor = (visible: Timelog[]) => getApprovalInbox(visible, allTimelogs, reviewReady ? snapshot?.rounds : undefined, scope);
   const legacyOnly = (visible: Timelog[]) => snapshot ? groupsFor(visible).legacy : [];
-  const cards = (visible: Timelog[], rounds = groupsFor(visible).rounds, eventAction?: (event: Event) => React.ReactNode, crewListMode?: CrewTimelogListMode) => <>
+  const cards = (visible: Timelog[], rounds = groupsFor(visible).rounds, eventAction?: (event: Event) => React.ReactNode,
+    crewList?: { mode: CrewTimelogListMode; openReport: (report: Timelog) => void }) => <>
     {(!snapshot || workflows.query.isError) && <p role="status" className="mb-3 text-sm">{workflows.query.isError
       ? 'Společné výkazy se nepodařilo načíst. Obnovte data před rozhodnutím.'
       : 'Načítám společné výkazy…'}</p>}
@@ -72,14 +73,14 @@ export function useSharedApprovals(timelogs: Timelog[], events: Event[], contrac
           || (group.round.workflowId !== null && round.workflowId === group.round.workflowId)
           || round.timelogIds.some((id) => group.round.timelogIds.includes(id))
           || round.eventIds.some((id) => group.round.eventIds.includes(id)))).map((round) => round.id));
-      return <SharedApprovalCard key={group.round.id} group={group} contractors={people} crewListMode={crewListMode}
+      return <SharedApprovalCard key={group.round.id} group={group} contractors={people} crewListMode={crewList?.mode}
         events={canonicalEvents} eventAction={eventAction && (canonicalEvent => {
           const event = local ? allEvents.find(candidate => candidate.id === canonicalEvent.id) : canonicalEvent;
           return event && eventAction(event);
         })} canAct={reviewReady && group.canAct} canOpen={reviewReady} showPerson={role !== 'crew'}
         onOpen={(report) => {
           if (!reviewReady) return;
-          setEditingTimelog(local ? allTimelogs.find((item) => item.id === report.id) ?? report : report);
+          (crewList?.openReport ?? setEditingTimelog)(local ? allTimelogs.find((item) => item.id === report.id) ?? report : report);
         }}
         history={history?.key === historyKey ? history.actions.filter((action) => relatedRoundIds.has(action.roundId)) : []} />;
     })}

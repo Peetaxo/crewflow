@@ -1650,6 +1650,8 @@ button.nodu-mobile-event-info-row:focus-visible {
   height: 1.55rem;
 }
 
+.nodu-mobile-events-header--controls { border-bottom: 0; }
+
 .nodu-mobile-events-header > button {
   position: static;
   display: grid;

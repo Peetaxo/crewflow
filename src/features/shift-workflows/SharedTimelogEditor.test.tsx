@@ -22,11 +22,11 @@ const data = (): ShiftEvidenceData => ({ legacy: false, contractor: { profileId:
   context: { workflowId: id(10), contractorProfileId: id(3), anchorEventId: id(31), eventIds: [id(31), id(32)], activeRound: null,
     timelogs: [21, 22].map((n) => ({ id: n, supabaseId: id(n), eid: n + 10, eventSupabaseId: id(n + 10), contractorProfileId: id(3),
       updatedAt: time, status: 'draft', km: 0, note: '', days: [{ id: id(n + 100), d: '2026-09-29', f: '08:00', t: '10:00', type: 'pripravy' }] })) } });
-const setup = (value = data(), role: Role = 'crew', source: 'local' | 'supabase' = 'local', strict = false) => {
+const setup = (value = data(), role: Role = 'crew', source: 'local' | 'supabase' = 'local', strict = false, fromMyReports = false) => {
   const write = vi.fn<Parameters<typeof createShiftEvidenceSession>[0]['write']>(async () => { throw new Error('test write blocked'); });
   const session = createShiftEvidenceSession({ context: value.context, role, write, assertCurrent: () => {} });
   const close = vi.fn(); const reload = vi.fn();
-  const editor = <SharedTimelogEditor source={source} data={value} role={role} session={session} editorSessionKey="one" onClose={close} onReload={reload}
+  const editor = <SharedTimelogEditor source={source} data={value} role={role} session={session} fromMyReports={fromMyReports} editorSessionKey="one" onClose={close} onReload={reload}
     actorProfileId={id(3)} actorUserId={id(4)} />;
   const view = render(strict ? <StrictMode>{editor}</StrictMode> : editor);
   return { ...view, session, write, close, reload };
@@ -45,6 +45,35 @@ describe('shared evidence modal composition', () => {
     expect(screen.getByRole('button', { name: 'Odeslat ke schválení' })).toBeEnabled();
     expect(h.write).not.toHaveBeenCalled();
   });
+  it('opens a shared approved report in its read-only summary from Moje výkazy', () => {
+    const value = data();
+    value.context.timelogs[0].status = 'approved';
+    const h = setup(value, 'crew', 'local', false, true);
+
+    expect(screen.getByRole('dialog', { name: 'Souhrn výkazu' })).toBeVisible();
+    expect(screen.getAllByRole('table')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /Odeslat|Upravit den/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Zavřít výkaz' }));
+    expect(h.close).toHaveBeenCalledOnce();
+  });
+
+  it('returns to the list after saving a single draft and stays open on a rejected write', async () => {
+    const value = data();
+    value.context.timelogs = value.context.timelogs.slice(0, 1);
+    value.context.eventIds = value.context.eventIds.slice(0, 1);
+    value.events = value.events.slice(0, 1);
+    const h = setup(value);
+
+    h.write.mockRejectedValueOnce(new ShiftWorkflowError('invalid', 'Výkaz se nepodařilo uložit.'));
+    fireEvent.click(screen.getByRole('button', { name: 'Uložit výkaz' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Výkaz se nepodařilo uložit.');
+    expect(h.close).not.toHaveBeenCalled();
+
+    h.write.mockResolvedValueOnce({ requestId: id(90), workflowId: id(10), round: null, timelogs: [] });
+    fireEvent.click(screen.getByRole('button', { name: 'Uložit výkaz' }));
+    await waitFor(() => expect(h.close).toHaveBeenCalledOnce());
+  });
+
   it('edits only the matching part and cancels delayed autosave on unmount', async () => {
     vi.useFakeTimers();
     try {

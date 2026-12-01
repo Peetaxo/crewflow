@@ -10,6 +10,7 @@ const testState = vi.hoisted(() => ({
   editingTimelog: null as Timelog | (Omit<Timelog, 'eid'> & { eid: string }) | null,
   cloneDependencies: false,
   role: 'crew' as Role,
+  currentTab: 'events',
 }));
 
 const testMocks = vi.hoisted(() => ({
@@ -59,6 +60,7 @@ vi.mock('../../context/useAppContext', () => ({
     setCurrentTab: testMocks.setCurrentTab,
     setSelectedContractorProfileId: testMocks.setSelectedContractorProfileId,
     role: testState.role,
+    currentTab: testState.currentTab,
   }),
 }));
 
@@ -442,6 +444,7 @@ describe('MobileTimelogEditModal', () => {
     vi.clearAllMocks();
     testState.cloneDependencies = false;
     testState.role = 'crew';
+    testState.currentTab = 'events';
     testData.extraEvents = [];
     testData.event.endDate = '2026-07-15';
     testData.event.id = 1;
@@ -819,6 +822,18 @@ describe('MobileTimelogEditModal', () => {
 
     expect(testMocks.saveTimelog).not.toHaveBeenCalled();
     expect(screen.queryByText('Uloženo v návrhu')).not.toBeInTheDocument();
+  });
+
+  it('opens an approved report from Moje výkazy directly in a read-only summary', () => {
+    testState.currentTab = 'my-timelogs';
+    testState.editingTimelog = { ...testState.editingTimelog!, status: 'approved' };
+    render(<MobileTimelogEditModal />);
+
+    const summary = screen.getByRole('dialog', { name: 'Souhrn výkazu' });
+    expect(within(summary).getByRole('table')).toBeInTheDocument();
+    expect(within(summary).queryByRole('button', { name: 'Uložit výkaz' })).not.toBeInTheDocument();
+    fireEvent.click(within(summary).getByRole('button', { name: 'Zavřít výkaz' }));
+    expect(testMocks.setEditingTimelog).toHaveBeenCalledWith(null);
   });
 
   it('saves and closes the timelog', async () => {

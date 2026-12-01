@@ -7,6 +7,7 @@ import { useAuth } from '../app/providers/useAuth';
 import { useAppContext } from '../context/useAppContext';
 import type { Event, Timelog } from '../types';
 import { calculateDayHours, parseTimeToMinutes } from '../utils';
+import { useEventListDetails } from '../features/events/queries/useEventListDetails';
 import { useEventsQuery } from '../features/events/queries/useEventsQuery';
 import ShiftCard from '../components/shared/ShiftCard';
 import { useTimelogsQuery } from '../features/timelogs/queries/useTimelogsQuery';
@@ -17,7 +18,7 @@ import { findCrewTimelogEvent } from '../features/crew/services/crew-presentatio
 import { crewIncomeDays } from '../features/crew/services/crew-overview-income';
 import CrewIncomeChart from '../features/crew/components/CrewIncomeChart';
 import MobileSettingsButton from '../components/layout/MobileSettingsButton';
-import { NotificationBell } from '../features/notifications/NotificationCenter';
+import MobileCrewPageHeader from '../components/layout/MobileCrewPageHeader';
 import { buildTimelogChangeSummary } from '../features/timelogs/services/timelog-change-summary';
 import { displayTimelogMoney } from '../features/timelogs/components/timelog-summary-format';
 
@@ -63,6 +64,7 @@ const MyShiftsView = () => {
   const { role, searchQuery, setCurrentTab, setEditingTimelog, setEventTab, setSelectedEventId, setTimelogFilter } = useAppContext();
   const { currentProfileId } = useAuth();
   const eventsQuery = useEventsQuery();
+  const readEventDetail = useEventListDetails();
   const timelogsQuery = useTimelogsQuery();
   const [contractors, setContractors] = useState(() => getContractors() ?? []);
   const [projects, setProjects] = useState(() => getProjects() ?? []);
@@ -83,10 +85,39 @@ const MyShiftsView = () => {
   const myTimelogs = useMemo(() => (timelogsQuery.data ?? []).filter(report =>
     currentProfileId && report.contractorProfileId === currentProfileId), [timelogsQuery.data, currentProfileId]);
   const categorized = useMemo(() => categorizeCrewTimelogs(myTimelogs, events, today), [myTimelogs, events, today]);
-  const shifts = useMemo(() => categorized.upcoming.flatMap(report => {
-    const event = findEvent(report);
-    return event ? upcomingShifts(report, event, today) : [];
-  }).sort((a, b) => a.sortKey.localeCompare(b.sortKey)), [categorized.upcoming, findEvent, today]);
+  const shifts = useMemo(() => {
+    if (!currentProfileId) return [];
+    const reportsByEvent = new Map<Event, Timelog[]>();
+    for (const report of myTimelogs) {
+      const event = findEvent(report);
+      if (!event) continue;
+      const reports = reportsByEvent.get(event);
+      if (reports) reports.push(report);
+      else reportsByEvent.set(event, [report]);
+    }
+    return events.flatMap(event => {
+      if (event.endDate < today) return [];
+      const reports = reportsByEvent.get(event) ?? [];
+      const { crewAssignments, hasExplicitRoster } = readEventDetail(event.supabaseId ?? event.id);
+      if (!hasExplicitRoster) {
+        return reports.filter(report => report.status === 'draft').flatMap(report => upcomingShifts(report, event, today));
+      }
+      if (!crewAssignments.some(assignment => assignment.contractorProfileId === currentProfileId && !assignment.inferredFromTimelog)) {
+        return [];
+      }
+      const reportShifts = (event.scheduleVersion === 2 ? reports : reports.slice(0, 1))
+        .flatMap(report => upcomingShifts(report, event, today));
+      if (reportShifts.length || reports.some(report => report.days.some(day => resolveAssignedDayDisplay(day, '')))) {
+        return reportShifts;
+      }
+      if (!isValid(parseISO(event.startDate))) return [];
+      const start = event.scheduleVersion === 2 ? undefined : event.startTime;
+      const schedule = shiftTimes(start, event.endTime);
+      const time = start && parseTimeToMinutes(start) !== null ? start : '24:00';
+      return [{ ...schedule, date: event.startDate, sortKey: `${event.startDate}T${time}`,
+        key: `assignment:${event.supabaseId ?? event.id}`, event }];
+    }).sort((a, b) => a.sortKey.localeCompare(b.sortKey));
+  }, [currentProfileId, events, findEvent, myTimelogs, readEventDetail, today]);
   const [firstShift, secondShift] = shifts;
   const project = resolveShiftProject(firstShift?.event, projects);
   const actionable = useMemo(() => myTimelogs.filter(report =>
@@ -143,11 +174,11 @@ const MyShiftsView = () => {
 
   return (
     <div className="nodu-my-shifts-shell">
-      <header className="crew-home-header">
+      {role === 'crew' ? <MobileCrewPageHeader title="Přehled" /> : <header className="crew-home-header">
         <h1><img src="/nodu-mark.svg" alt="" />Přehled</h1>
-        <span className="crew-home-role">{role === 'crew' ? 'Crew' : role === 'crewhead' ? 'CH' : 'COO'}</span>
-        <div>{role === 'crew' && <NotificationBell />}<MobileSettingsButton /></div>
-      </header>
+        <span className="crew-home-role">{role === 'crewhead' ? 'CH' : 'COO'}</span>
+        <div><MobileSettingsButton /></div>
+      </header>}
       <div className="crew-shift-heading">
         <time dateTime={today}>{csDate(today, 'EEEE d. MMMM')}</time>
         <h2>{!firstShift || firstShift.date === today ? 'Dnešní směna' : firstShift.date < today ? 'Probíhající akce' : 'Nejbližší směna'}</h2>

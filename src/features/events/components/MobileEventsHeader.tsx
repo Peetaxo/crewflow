@@ -45,8 +45,9 @@ export default function MobileEventsHeader({ date, crew, linkAction, crewFilter,
   };
 
   return <>
-    <div className="nodu-mobile-events-header">
-      <h1 className="nodu-mobile-events-header__title"><img src="/nodu-mark.svg" alt="" />Akce</h1>
+    <div className={crew ? 'nodu-mobile-events-header nodu-mobile-events-header--controls' : 'nodu-mobile-events-header'}
+      role={crew ? 'group' : undefined} aria-label={crew ? 'Ovládání akcí' : undefined}>
+      {!crew && <h1 className="nodu-mobile-events-header__title"><img src="/nodu-mark.svg" alt="" />Akce</h1>}
       <button
         type="button"
         ref={dateButton}

@@ -26,6 +26,7 @@ export interface SharedTimelogEditorProps {
   source?: 'local' | 'supabase'; data: ShiftEvidenceData; role: Role; session: ShiftEvidenceSession; editorSessionKey: string;
   actorProfileId: string | null; actorUserId: string | null;
   onClose: () => void; onReload: () => void;
+  fromMyReports?: boolean;
 }
 export default function SharedTimelogEditor(props: SharedTimelogEditorProps) {
   return props.role === 'crew' ? <SharedCrewEvidenceDialog {...props} /> : <SharedManagerEvidenceDialog {...props} />;

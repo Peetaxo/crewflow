@@ -1,0 +1,68 @@
+.nodu-crew-page-header,
+.nodu-crew-page-header h1,
+.nodu-crew-page-actions {
+  display: flex;
+  align-items: center;
+}
+
+.nodu-crew-page-header {
+  @apply font-sans;
+  min-height: 56px;
+  gap: 11px;
+  border-bottom: 1px solid var(--nodu-border);
+  color: var(--nodu-text);
+}
+
+.nodu-crew-page-header h1 {
+  gap: 9px;
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.nodu-crew-page-header img {
+  flex-shrink: 0;
+  width: 24px;
+  height: 29px;
+}
+
+.dark .nodu-crew-page-header img { filter: invert(1); }
+
+.nodu-crew-page-role {
+  flex-shrink: 0;
+  border-radius: 999px;
+  padding: 3px 10px;
+  background: rgb(var(--nodu-text-rgb) / .045);
+  color: var(--nodu-text-soft);
+  font-size: 11px;
+}
+
+.nodu-crew-page-actions { margin-inline-start: auto; }
+
+@media (max-width: 767px) {
+  main.nodu-page-frame--mobile-crew:has(.nodu-crew-page-header) {
+    height: calc(100dvh - env(safe-area-inset-top));
+    margin-top: env(safe-area-inset-top);
+    padding-top: 4px;
+    padding-inline: calc(16px + env(safe-area-inset-left)) calc(16px + env(safe-area-inset-right));
+  }
+
+  .nodu-crew-page-header {
+    min-height: 50px;
+    margin-inline: -16px;
+    padding-inline: 18px 10px;
+  }
+
+  .nodu-my-shifts-shell > .nodu-crew-page-header { margin-inline: -20px; }
+
+  .nodu-crew-page-actions > button[aria-label="Otevřít nastavení"] {
+    width: 38px;
+    height: 38px;
+    margin-inline-start: 3px;
+    box-shadow: none;
+  }
+
+  main.nodu-page-frame--mobile-crew:has(.nodu-crew-page-header) .nodu-mobile-events-toolbar {
+    padding-top: 8px;
+  }
+}

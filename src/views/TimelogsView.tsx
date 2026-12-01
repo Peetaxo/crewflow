@@ -39,8 +39,7 @@ import { buildTimelogChangeSummary } from '../features/timelogs/services/timelog
 import { useTimelogsQuery } from '../features/timelogs/queries/useTimelogsQuery';
 import { canEditTimelog, canReviewEventReport, correctionReviewStatus, canSeeTimelogNote, canSubmitTimelog } from '../features/timelogs/services/timelog-permissions';
 import { useIsMobile } from '../hooks/use-mobile';
-import MobileSettingsButton from '../components/layout/MobileSettingsButton';
-import { NotificationBell } from '../features/notifications/NotificationCenter';
+import MobileCrewPageHeader from '../components/layout/MobileCrewPageHeader';
 import { CrewTimelogRow, type CrewTimelogListMode } from '../features/timelogs/components/CrewTimelogRow';
 import { MobileCrewTimelogToolbar } from '../features/timelogs/components/MobileCrewTimelogToolbar';
 import { MobileApprovalToolbar } from '../features/timelogs/components/MobileApprovalToolbar';
@@ -281,6 +280,11 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
     if (managerEventView && filterId === 'inbox' && !showingInbox) setViewMode('event');
     setTimelogFilter(filterId);
     setMobileFilterOpen(false);
+  };
+
+  const openCrewReport = (report: Timelog) => {
+    if (!showingInbox) setSelectedTimelogMonth(selectedTimelogMonthStart);
+    setEditingTimelog(report);
   };
 
   const moveTimelogMonth = (direction: 'prev' | 'next') => {
@@ -575,7 +579,8 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
 
     if (crewListMode) return <CrewTimelogRow key={timelog.supabaseId ?? timelog.id}
       label={`Výkaz ${title} – ${name}`} title={title} status={timelog.status} mode={crewListMode}
-      hours={hours} amount={amount} period={[crewTimelogPeriod([timelog]), event?.job].filter(Boolean).join(' · ')}>
+      hours={hours} amount={amount} period={[crewTimelogPeriod([timelog]), event?.job].filter(Boolean).join(' · ')}
+      onOpen={event && contractor ? () => openCrewReport(timelog) : undefined}>
       {event?.client && <p className="text-xs text-[var(--nodu-text-soft)]">{event.client}</p>}
       {supplement}{details}
     </CrewTimelogRow>;
@@ -603,10 +608,7 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-approval-queue-shell={mobileApprovals || mobileCrewMine || undefined}
       className={mobileCrewMine ? 'crew-timelogs' : undefined}>
-      {mobileCrewMine && <header className="approval-list-header">
-        <img src="/nodu-mark.svg" alt="" /><h1>{title}</h1><span>{ROLE_SHORT_LABELS[role]}</span>
-        <div className="crew-timelogs-header-actions"><NotificationBell /><MobileSettingsButton /></div>
-      </header>}
+      {mobileCrewMine && <MobileCrewPageHeader title={title} />}
       {mobileList && <header className="approval-list-header">
         <img src="/nodu-mark.svg" alt="" /><h1>{title}</h1><span>{ROLE_SHORT_LABELS[role]}</span>
       </header>}
@@ -774,7 +776,7 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
         {eventsQuery.isError ? 'Akce se nepodařilo načíst.' : 'Načítám akce…'}
       </p>}
       {!detailOpen && sharedApprovals.cards(visibleTimelogs, crewListMode ? crewRounds : managerEventView ? eventRounds.separate : rounds,
-        scope === 'all' && !isCrew ? renderExport : undefined, crewListMode)}
+        scope === 'all' && !isCrew ? renderExport : undefined, crewListMode ? { mode: crewListMode, openReport: openCrewReport } : undefined)}
 
       {scope === 'all' && viewMode === 'event' ? (
         <div className={mobileList ? 'approval-event-list' : 'space-y-4'}>

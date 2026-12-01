@@ -15,7 +15,7 @@ export interface ShiftEvidenceData {
 
 /** Read-only preparation. Missing canonical reports are never manufactured. */
 export async function loadShiftEvidenceData(scope: ShiftWorkflowScope, opened: Timelog,
-  readSnapshot: () => Promise<ShiftWorkflowSnapshot>, signal: AbortSignal,
+  readSnapshot: () => Promise<ShiftWorkflowSnapshot>, signal: AbortSignal, fromMyReports = false,
 ): Promise<ShiftEvidenceData> {
   const profileId = scope.source === 'local' && opened.contractorProfileId
     ? localShiftWorkflowId('profile', opened.contractorProfileId) : opened.contractorProfileId;
@@ -49,8 +49,20 @@ export async function loadShiftEvidenceData(scope: ShiftWorkflowScope, opened: T
       eventSupabaseId: a.event_id, contractorProfileId: a.profile_id, name: '' }))
     : snapshot.assignedEventIds.map((eventId) => ({ eventId: events.find((e) => e.supabaseId === eventId)?.id ?? Number.NaN,
       eventSupabaseId: eventId, contractorProfileId: profileId!, name: '' })));
-  const context = resolveShiftWorkflowContext({ anchorEventId: anchor!, contractorProfileId: profileId!,
+  let context = resolveShiftWorkflowContext({ anchorEventId: anchor!, contractorProfileId: profileId!,
     workflows: snapshot.workflows, rounds: snapshot.rounds, assignments, events, timelogs });
+  if (!context && fromMyReports && scope.role === 'crew' &&
+    !assignments.some(item => item.eventSupabaseId === anchor && item.contractorProfileId === profileId)) {
+    const reportId = local ? localShiftWorkflowId('timelog', opened.id) : opened.supabaseId;
+    const matches = reportId ? timelogs.filter(report => report.supabaseId === reportId) : [];
+    const historical = matches[0];
+    if (matches.length === 1 && historical.eventSupabaseId === anchor && historical.contractorProfileId === profileId
+      && ['approved', 'invoiced', 'paid'].includes(historical.status)
+      && events.filter(event => event.supabaseId === anchor).length === 1) {
+      context = { workflowId: null, contractorProfileId: profileId!, anchorEventId: anchor!,
+        eventIds: [anchor!], activeRound: null, timelogs: [historical] };
+    }
+  }
   if (!context) throw new ShiftWorkflowError('invalid', 'Části společné evidence nejsou jednoznačné nebo už nejsou dostupné. Obnovte data.');
   const legacy = context.workflowId === null && context.activeRound === null
     && context.timelogs.some((t) => ['pending_ch', 'pending_coo', 'pending_crew_confirmation'].includes(t.status))

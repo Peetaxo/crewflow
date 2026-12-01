@@ -154,18 +154,7 @@
 .approval-people-hours svg { color: var(--nodu-text-soft); }
 .approval-history-more { min-height: 28px; text-align: left; }
 
-.crew-timelogs .approval-list-header {
-  margin-bottom: 16px;
-  min-height: 51px;
-  padding-inline: 16px;
-  gap: 6px;
-}
-.crew-timelogs .approval-list-header h1 { flex: 0 1 auto; font-size: 19px; line-height: 1.15; }
-.crew-timelogs .approval-list-header > span { border-radius: 999px; padding: 3px 8px; }
-.crew-timelogs-header-actions { display: flex; align-items: center; margin-inline-start: auto; }
-.crew-timelogs-header-actions > button:first-child { padding-inline: 7px; }
-.crew-timelogs-header-actions > button:last-child { width: 36px; box-shadow: none; }
-.crew-timelogs-body { padding-inline: 16px; }
+.crew-timelogs-body { margin-top: 16px; }
 .crew-timelogs .approval-list-segment { min-height: 50px; border-radius: 16px; padding: 4px; }
 .crew-timelogs .approval-list-segment button { min-height: 42px; border-radius: 12px; }
 .crew-timelogs-month {

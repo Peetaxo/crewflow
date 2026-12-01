@@ -16,6 +16,7 @@ interface Props {
   busy: boolean;
   status?: ReactNode;
   readOnly: boolean;
+  fromMyReports?: boolean;
   feedback?: ReactNode;
   onClose: () => void;
   onChange: (next: Timelog) => void;
@@ -24,16 +25,17 @@ interface Props {
   onDispute: (reason: string) => void;
 }
 
-export function SingleCrewEvidenceDialog({ draft, event, contractor, busy, status, readOnly, feedback,
+export function SingleCrewEvidenceDialog({ draft, event, contractor, busy, status, readOnly, fromMyReports, feedback,
   onClose, onChange, onSave, onSubmit, onDispute }: Props) {
   const [page, setPage] = useState<ManagerReportPage>('editor');
   const [date, setDate] = useState<string>();
-  const [reviewing, setReviewing] = useState(false);
+  const proposal = draft.status === 'pending_crew_confirmation';
+  const initialSummary = Boolean(fromMyReports && (readOnly || proposal));
+  const [reviewing, setReviewing] = useState(initialSummary);
   const [editingFromSummary, setEditingFromSummary] = useState(false);
   const [disputing, setDisputing] = useState(false);
   const [reason, setReason] = useState('');
   const [validation, setValidation] = useState('');
-  const proposal = draft.status === 'pending_crew_confirmation';
 
   const editDay = (next: string) => {
     setDate(next);
@@ -56,7 +58,8 @@ export function SingleCrewEvidenceDialog({ draft, event, contractor, busy, statu
   const back = () => {
     if (busy) return;
     if (disputing) setDisputing(false);
-    else if (reviewing) setReviewing(false);
+    else if (reviewing && !initialSummary) setReviewing(false);
+    else if (reviewing) onClose();
     else if (page !== 'editor') setPage('editor');
     else if (editingFromSummary) review();
     else onClose();
@@ -64,6 +67,7 @@ export function SingleCrewEvidenceDialog({ draft, event, contractor, busy, statu
   const swipe = useApprovalBackSwipe<HTMLDivElement>(back, !busy);
 
   const submit = async () => {
+    if (initialSummary && proposal && getTimelogValidationError(draft)) { review(); return; }
     if (!await onSubmit()) setReviewing(false);
   };
   const primary = disputing ? () => onDispute(reason) : reviewing ? submit : review;
@@ -75,11 +79,11 @@ export function SingleCrewEvidenceDialog({ draft, event, contractor, busy, statu
       <Dialog.Content ref={swipe} data-approval-report className="report-screen" aria-describedby={undefined}
         onOpenAutoFocus={e => e.preventDefault()} onEscapeKeyDown={e => { e.preventDefault(); back(); }}>
         <CrewEvidenceShell event={event} reports={[draft]} page={page} reviewing={reviewing}
-          backLabel={disputing ? 'Zpět na úpravy' : editingFromSummary && page === 'editor' ? 'Zpět na souhrn výkazu' : undefined}
+          backLabel={disputing ? 'Zpět na úpravy' : initialSummary && reviewing ? 'Zavřít výkaz' : editingFromSummary && page === 'editor' ? 'Zpět na souhrn výkazu' : undefined}
           onBack={back} busy={busy} onPrimary={!readOnly && canSubmitTimelog(draft, 'crew') ? primary : undefined}
           primaryLabel={primaryLabel} primaryDisabled={disputing && !reason.trim()} status={status}
-          secondaryActions={!readOnly && !reviewing && <>
-            {!disputing && <button type="button" disabled={busy} onClick={onSave}>Uložit výkaz</button>}
+          secondaryActions={!readOnly && (!reviewing || initialSummary && proposal) && <>
+            {!disputing && !reviewing && <button type="button" disabled={busy} onClick={onSave}>Uložit výkaz</button>}
             {proposal && <button type="button" disabled={busy} onClick={() => setDisputing(!disputing)}>
               {disputing ? 'Zrušit nesouhlas' : 'Nesouhlasím se změnou'}
             </button>}
@@ -93,7 +97,7 @@ export function SingleCrewEvidenceDialog({ draft, event, contractor, busy, statu
           </label> : reviewing || readOnly ? <>
             <ManagerReportSummary report={draft} event={event} rate={contractor.hasKnownRate === false ? undefined : contractor.rate}
               showNote onEditDay={readOnly || busy ? undefined : next => { setEditingFromSummary(true); editDay(next); }} />
-            {reviewing && <p className="correction-next">Ke schválení odesíláte veškerou svou práci na této akci.</p>}
+            {reviewing && !readOnly && <p className="correction-next">Ke schválení odesíláte veškerou svou práci na této akci.</p>}
           </> : <ManagerReportFields crew timelog={draft} event={event} contractor={contractor} busy={busy}
             managerPage={page} onManagerPageChange={setPage} selectedDate={date} onSelectedDateChange={setDate}
             onChange={next => { setValidation(''); onChange(next); }} />}

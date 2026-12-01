@@ -19,7 +19,7 @@ import type { SharedTimelogEditorProps } from './SharedTimelogEditor';
 import { useShiftInvoiceDraft } from './useShiftInvoiceDraft';
 
 export function SharedCrewEvidenceDialog({ data, session, actorProfileId, actorUserId, source = appDataSource,
-  editorSessionKey, onClose, onReload }: SharedTimelogEditorProps) {
+  editorSessionKey, onClose, onReload, fromMyReports }: SharedTimelogEditorProps) {
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
   const { context } = state;
   const round = context.activeRound;
@@ -28,10 +28,13 @@ export function SharedCrewEvidenceDialog({ data, session, actorProfileId, actorU
     !round?.timelogIds.includes(report.supabaseId!) && ['draft', 'rejected'].includes(report.status));
   const confirming = state.cohort === 'confirmation' && round?.status === 'pending_crew_confirmation';
   const editable = confirming ? frozen : drafts;
-  const [eventId, setEventId] = useState(data.openedEventId ?? context.anchorEventId);
+  const openedEventId = data.openedEventId ?? data.context.anchorEventId;
+  const openedReport = data.context.timelogs.find(item => item.eventSupabaseId === openedEventId);
+  const initialSummary = Boolean(fromMyReports && openedReport && openedReport.status !== 'draft' && openedReport.status !== 'rejected');
+  const [eventId, setEventId] = useState(openedEventId);
   const [selectedDate, setSelectedDate] = useState<string>();
   const [page, setPage] = useState<ManagerReportPage>('editor');
-  const [reviewing, setReviewing] = useState(false);
+  const [reviewing, setReviewing] = useState(initialSummary);
   const [returnToReview, setReturnToReview] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
   const [disputing, setDisputing] = useState(false);
@@ -39,7 +42,6 @@ export function SharedCrewEvidenceDialog({ data, session, actorProfileId, actorU
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
   const [working, setWorking] = useState(false);
-  const [saved, setSaved] = useState(false);
   const alive = useRef(true);
   useLayoutEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const event = data.events.find(item => item.supabaseId === eventId) ?? data.events[0];
@@ -48,8 +50,8 @@ export function SharedCrewEvidenceDialog({ data, session, actorProfileId, actorU
   const locked = working || state.busy || state.canRetry || state.needsReload || confirmClose;
   const affectedId = round?.eventIds.length === 1 ? round.eventIds[0] : affectedEvent;
   const canViewFrozenRound = !canEdit && Boolean(report && frozen.includes(report)) && frozen.length > 1;
-  const reviewingFrozenRound = reviewing && canViewFrozenRound;
-  const summaryReports = reviewingFrozenRound ? frozen : editable;
+  const reviewingFrozenRound = reviewing && !canEdit && report && frozen.includes(report);
+  const summaryReports = reviewingFrozenRound ? frozen : canEdit ? editable : report ? [report] : [];
   const headingEvent = reviewing && summaryReports.length === 1
     ? data.events.find(item => item.supabaseId === summaryReports[0].eventSupabaseId) ?? event : event;
   const rate = data.contractor.hasKnownRate === false ? undefined : data.contractor.rate;
@@ -109,7 +111,7 @@ export function SharedCrewEvidenceDialog({ data, session, actorProfileId, actorU
     if (disputing) { setDisputing(false); return; }
     if (page !== 'editor') { setPage('editor'); return; }
     if (returnToReview && !reviewing) { openReview(); return; }
-    if (reviewing && !state.canRetry && !state.needsReload) { setReviewing(false); return; }
+    if (reviewing && !initialSummary && !state.canRetry && !state.needsReload) { setReviewing(false); return; }
     if (working || state.busy || state.dirty || state.canRetry || invoice.draft) setConfirmClose(true);
     else onClose();
   };
@@ -129,7 +131,7 @@ export function SharedCrewEvidenceDialog({ data, session, actorProfileId, actorU
   };
   const sendLabel = confirming ? (frozen.length === 1 ? 'Potvrdit a odeslat' : 'Potvrdit a odeslat celé kolo')
     : drafts.some(item => item.status === 'rejected') ? 'Odeslat znovu ke schválení' : 'Odeslat ke schválení';
-  const status = state.busy ? 'Ukládání…' : state.canRetry ? 'Uložení není potvrzené' : state.dirty ? 'Neuložené změny' : saved && canEdit ? 'Rozpracovaný výkaz uložen' : undefined;
+  const status = state.busy ? 'Ukládání…' : state.canRetry ? 'Uložení není potvrzené' : state.dirty ? 'Neuložené změny' : undefined;
   const attachment = invoiceOwner && invoiceKey && <ShiftInvoiceAttachment key={invoiceKey + ':' + round?.status}
     invoice={invoice} editable={canEditInvoice} waiting={round?.status === 'pending_ch' || round?.status === 'pending_coo'}
     locked={locked} onChange={() => setError('')} />;
@@ -139,8 +141,15 @@ export function SharedCrewEvidenceDialog({ data, session, actorProfileId, actorU
     setReturnToReview(false);
     selectEvent((next === 'confirmation' ? frozen : drafts)[0].eventSupabaseId!);
   };
+  const saveDraftAndReturn = async () => {
+    await session.save();
+    const latest = session.getSnapshot();
+    if (!alive.current || latest.refreshError || latest.dirty) return;
+    if (invoice.draft) setConfirmClose(true);
+    else onClose();
+  };
   const secondary = canEdit && !disputing && <>
-    {!reviewing && <button type="button" disabled={locked} onClick={() => { void run(async () => { await session.save(); if (alive.current) setSaved(true); }); }}>
+    {!reviewing && <button type="button" disabled={locked} onClick={() => { void run(saveDraftAndReturn); }}>
       {editable.length === 1 ? 'Uložit výkaz' : 'Uložit rozpracované části'}
     </button>}
     {confirming && <button type="button" disabled={locked || state.dirty} onClick={() => setDisputing(true)}>Nesouhlasím se změnou</button>}
@@ -165,7 +174,7 @@ export function SharedCrewEvidenceDialog({ data, session, actorProfileId, actorU
     <Dialog.Content data-approval-report className="report-screen" ref={swipe} aria-describedby={undefined}
       onOpenAutoFocus={e => e.preventDefault()}>
       <CrewEvidenceShell event={headingEvent} reports={reviewing ? summaryReports : report ? [report] : []} page={page} reviewing={reviewing}
-        backLabel={reviewingFrozenRound ? 'Zpět na směnu' : returnToReview && !reviewing && page === 'editor' ? 'Zpět na souhrn výkazu' : undefined}
+        backLabel={reviewing && initialSummary ? 'Zavřít výkaz' : reviewingFrozenRound ? 'Zpět na směnu' : returnToReview && !reviewing && page === 'editor' ? 'Zpět na souhrn výkazu' : undefined}
         scopeLabel={reviewing && summaryReports.length > 1 ? 'Společná evidence' : undefined}
         onBack={back} busy={working || (state.busy && state.busyKind !== 'save')}
         primaryLabel={disputing ? 'Odeslat nesouhlas' : reviewing ? sendLabel : canViewFrozenRound ? 'Souhrn aktuálního kola' : 'Zkontrolovat výkaz'}
@@ -201,7 +210,7 @@ export function SharedCrewEvidenceDialog({ data, session, actorProfileId, actorU
           })}
           {summaryReports.length > 1 && <ShiftEvidenceTotal label={round && !confirming && !reviewingFrozenRound && drafts.length ? 'Rozpracováno mimo aktuální kolo' :
             round ? 'Celkem v aktuálním kole' : 'Celkem k odeslání'} data={data} reports={summaryReports} />}
-          {(!round || confirming || reviewingFrozenRound) && attachment}
+          {((!round && canEdit) || confirming || reviewingFrozenRound) && attachment}
           {canEdit && editable.length > 1 && <p className="text-sm text-[var(--nodu-text-soft)]">Odesláním uzavřete uvedené výkazy pro všechny směny v tomto kole.</p>}
         </> : <section aria-label={event.name}>
           {report ? <>

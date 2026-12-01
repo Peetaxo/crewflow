@@ -1,10 +1,11 @@
 import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Contractor, Event, Timelog, TimelogDay } from '../types';
+import type { Contractor, Event, EventCrewAssignment, Timelog, TimelogDay } from '../types';
 import MyShiftsView from './MyShiftsView';
 
 const data = vi.hoisted(() => ({ role: 'crew', searchQuery: '', events: [] as Event[], timelogs: [] as Timelog[], contractors: [] as Contractor[],
+  assignments: [] as EventCrewAssignment[],
   setCurrentTab: vi.fn(), setEditingTimelog: vi.fn(), setTimelogFilter: vi.fn(), setSelectedEventId: vi.fn(), setEventTab: vi.fn() }));
 vi.mock('../features/notifications/NotificationCenter', () => ({ NotificationBell: () => <button>Upozornění</button> }));
 
@@ -25,6 +26,13 @@ vi.mock('../context/useAppContext', () => ({
   }),
 }));
 vi.mock('../features/events/queries/useEventsQuery', () => ({ useEventsQuery: () => ({ data: data.events }) }));
+vi.mock('../features/events/queries/useEventListDetails', () => ({
+  useEventListDetails: () => (eventId: number | string) => {
+    const event = data.events.find(item => item.id === eventId || item.supabaseId === eventId);
+    const crewAssignments = data.assignments.filter(assignment => assignment.eventId === event?.id);
+    return { crewAssignments, hasExplicitRoster: crewAssignments.length > 0 };
+  },
+}));
 vi.mock('../features/timelogs/queries/useTimelogsQuery', () => ({ useTimelogsQuery: () => ({ data: data.timelogs }) }));
 vi.mock('../features/crew/services/crew.service', () => ({
   getContractors: () => data.contractors,
@@ -67,6 +75,7 @@ describe('MyShiftsView next shift', () => {
     data.role = 'crew';
     data.searchQuery = '';
     data.contractors = [];
+    data.assignments = [];
     vi.clearAllMocks();
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2999, 3, 20, 0, 30));
@@ -97,6 +106,35 @@ describe('MyShiftsView next shift', () => {
     const next = screen.getByRole('region', { name: 'Druhá akce' });
     expect(within(next).getByRole('heading', { name: 'Druhá akce' })).toBeInTheDocument();
     expect(next).toHaveTextContent('24. 4. · 10:00–18:00');
+  });
+
+  it.each([{ reports: [] }, { reports: [createTimelog(1, [])] }])('shows a confirmed future assignment without a dated report ($reports)', ({ reports }) => {
+    vi.setSystemTime(new Date(2026, 11, 1, 10, 0));
+    data.events = [
+      createEvent({ name: 'Prosincová akce', startDate: '2026-12-17', endDate: '2026-12-17' }),
+      createEvent({ id: 2, name: 'Cizí směna', startDate: '2026-12-10', endDate: '2026-12-10' }),
+    ];
+    data.timelogs = reports;
+    data.assignments = [
+      { eventId: 1, contractorProfileId: 'crew-1', name: 'Petr' },
+      { eventId: 2, contractorProfileId: 'crew-2', name: 'Jana' },
+    ];
+
+    render(<MyShiftsView />);
+
+    const shift = screen.getByRole('region', { name: 'Prosincová akce' });
+    expect(shift).toHaveTextContent('17. 12.');
+    expect(shift).toHaveTextContent('Čas zatím neurčen');
+    expect(screen.queryByText('Cizí směna')).not.toBeInTheDocument();
+  });
+
+  it('keeps a confirmed dated shift when its report has already been approved', () => {
+    data.assignments = [{ eventId: 1, contractorProfileId: 'crew-1', name: 'Petr' }];
+    data.timelogs = [{ ...createTimelog(1, [day('2999-04-25', '10:00')]), status: 'approved' }];
+
+    render(<MyShiftsView />);
+
+    expect(screen.getByRole('region', { name: 'Veletrh' })).toHaveTextContent('25. 4. · 10:00–18:00');
   });
 
   it('orders assigned clocks numerically across events on the same date', () => {

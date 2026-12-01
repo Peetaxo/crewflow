@@ -98,7 +98,7 @@ export function SharedApprovalCard({ group, contractors, events, canAct, onOpen,
   return <CrewTimelogRow label={`Společný výkaz ${title}`} title={title}
     period={[crewTimelogPeriod(group.timelogs), descriptor].filter(Boolean).join(' · ')}
     status={group.round.status} mode={crewListMode} hours={hours}
-    amount={contractor && contractor.hasKnownRate !== false ? amount : null} onAction={open}>
+    amount={contractor && contractor.hasKnownRate !== false ? amount : null}>
     {detail}
   </CrewTimelogRow>;
 }

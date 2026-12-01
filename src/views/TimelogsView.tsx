@@ -575,9 +575,7 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
 
     if (crewListMode) return <CrewTimelogRow key={timelog.supabaseId ?? timelog.id}
       label={`Výkaz ${title} – ${name}`} title={title} status={timelog.status} mode={crewListMode}
-      hours={hours} amount={amount} period={[crewTimelogPeriod([timelog]), event?.job].filter(Boolean).join(' · ')}
-      onAction={event && timelog.status !== 'pending_crew_confirmation' && canEditTimelog(timelog, role, currentProfileId, event)
-        ? () => setEditingTimelog(timelog) : undefined}>
+      hours={hours} amount={amount} period={[crewTimelogPeriod([timelog]), event?.job].filter(Boolean).join(' · ')}>
       {event?.client && <p className="text-xs text-[var(--nodu-text-soft)]">{event.client}</p>}
       {supplement}{details}
     </CrewTimelogRow>;

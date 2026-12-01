@@ -586,7 +586,7 @@ describe('TimelogsView', () => {
     expect(screen.getByText('Žádné záznamy pro tento filtr')).toBeInTheDocument();
   });
 
-  it('filters the Crew inbox without leaving it and exposes the correct next actions', async () => {
+  it('keeps the inbox rows compact and exposes actions only after opening a report', async () => {
     mobileMockState.isMobile = true;
     mockExternalApprovalModules();
     const reports = [mixedMineTimelogs[0], mixedMineTimelogs[1], { ...pendingCrewConfirmationTimelogs[0], id: 8 }];
@@ -602,17 +602,30 @@ describe('TimelogsView', () => {
     const inbox = screen.getByRole('button', { name: 'Čeká na mě (3)', pressed: true });
     expect(screen.getByRole('heading', { name: 'K vyřízení' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Předchozí měsíc výkazů' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Dokončit výkaz' }));
+    const reportRow = (status: string) => within(screen.getByText(status, { exact: true }).closest('section')!);
+    for (const status of ['Koncept', 'Vráceno k opravě', 'Čeká na tvoje potvrzení']) {
+      const row = reportRow(status);
+      expect(row.getAllByRole('button')).toHaveLength(1);
+      expect(row.getByRole('button', { name: /^Otevřít výkaz/, expanded: false })).toBeInTheDocument();
+    }
+
+    const draft = reportRow('Koncept');
+    fireEvent.click(draft.getByRole('button', { name: /^Otevřít výkaz/ }));
+    fireEvent.click(draft.getByRole('button', { name: 'Upravit' }));
     expect(mockContext.setEditingTimelog).toHaveBeenLastCalledWith(reports[0]);
-    fireEvent.click(screen.getByRole('button', { name: 'Zkontrolovat změnu' }));
-    expect(screen.getByText('20. 4. Čas 09:00–14:00 -> 09:00–15:00')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Potvrdit a odeslat' })).toBeInTheDocument();
+
+    const confirmation = reportRow('Čeká na tvoje potvrzení');
+    fireEvent.click(confirmation.getByRole('button', { name: /^Otevřít výkaz/ }));
+    expect(confirmation.getByText('20. 4. Čas 09:00–14:00 -> 09:00–15:00')).toBeInTheDocument();
+    expect(confirmation.getByRole('button', { name: 'Potvrdit a odeslat' })).toBeInTheDocument();
 
     fireEvent.change(screen.getByRole('combobox', { name: 'Stav výkazů' }), { target: { value: 'rejected' } });
     expect(inbox).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText('1 výkaz')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Dokončit výkaz' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Upravit výkaz' }));
+    expect(screen.queryByText('Koncept', { exact: true })).not.toBeInTheDocument();
+    const returned = reportRow('Vráceno k opravě');
+    fireEvent.click(returned.getByRole('button', { name: /^Otevřít výkaz/ }));
+    fireEvent.click(returned.getByRole('button', { name: 'Upravit' }));
     expect(mockContext.setEditingTimelog).toHaveBeenLastCalledWith(reports[1]);
   });
 

@@ -220,16 +220,5 @@
   color: var(--nodu-text-soft);
 }
 .crew-timelog-row-toggle > .crew-timelog-row-bottom { margin-top: 6px; min-height: 21px; }
-.crew-timelog-row-action {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 3px;
-  min-height: 44px;
-  text-align: right;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--nodu-accent);
-}
-.crew-timelog-row-action svg, .crew-timelog-row-bottom > svg { flex-shrink: 0; }
+.crew-timelog-row-bottom > svg { flex-shrink: 0; }
 .crew-timelog-row-detail { padding-bottom: 8px; }

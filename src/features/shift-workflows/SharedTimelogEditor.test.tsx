@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import SharedTimelogEditor from './SharedTimelogEditor';
 import { createShiftEvidenceSession } from './shift-evidence-session';
+import { createShiftBatchWriter } from './shift-workflows.batch-gateway';
 import { ShiftWorkflowError } from './shift-workflows.contract';
 import type { ShiftEvidenceData } from './shift-evidence-loader';
 import type { Role } from '../../types';
@@ -57,6 +58,46 @@ describe('shared evidence modal composition', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Zpět na úpravy' }));
     fireEvent.click(screen.getByRole('button', { name: 'Zavřít evidenci' })); expect(h.close).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Zahodit neuložené změny' })); expect(h.close).toHaveBeenCalledOnce();
+  });
+  it('lets crew reload or leave a stale standalone draft rejected by the server', async () => {
+    const value = data();
+    value.context.workflowId = null;
+    value.context.timelogs = value.context.timelogs.slice(0, 1);
+    value.context.eventIds = value.context.eventIds.slice(0, 1);
+    value.events = value.events.slice(0, 1);
+    const h = setup(value, 'crew', 'supabase');
+    const rpc = vi.fn(async () => ({ data: null, error: { code: '22023', message: 'shift_workflow_set_invalid' } }));
+    const write = createShiftBatchWriter({ client: { rpc }, localWrite: vi.fn() });
+    h.write.mockImplementation((command, assertCurrent) => write({ source: 'supabase', role: 'crew',
+      profileId: id(3), userId: id(4) }, command, assertCurrent));
+
+    editNote('neuložená změna');
+    fireEvent.click(screen.getByRole('button', { name: 'Zpět na úpravy' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Uložit výkaz' }));
+
+    const reload = await screen.findByRole('button', { name: 'Znovu načíst evidenci' });
+    expect(screen.getByRole('alert')).toHaveTextContent('Stav výkazu se mezitím změnil. Načtěte evidenci znovu.');
+    expect(screen.getByRole('button', { name: 'Uložit výkaz' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Zkontrolovat výkaz' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Zavřít evidenci' }));
+    expect(screen.getByRole('dialog', { name: 'Zavřít evidenci?' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Uložit a zavřít' })).not.toBeInTheDocument();
+    expect(h.close).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Pokračovat v úpravách' }));
+
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    try {
+      fireEvent.click(reload);
+      expect(h.reload).not.toHaveBeenCalled();
+      fireEvent.click(reload);
+      expect(h.reload).toHaveBeenCalledOnce();
+    } finally { confirm.mockRestore(); }
+
+    fireEvent.click(screen.getByRole('button', { name: 'Zavřít evidenci' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Zahodit neuložené změny' }));
+    expect(h.close).toHaveBeenCalledOnce();
+    expect(rpc).toHaveBeenCalledOnce();
   });
   it('protects frozen hours while allowing later drafts to be edited and checked', () => {
     const value = data(); value.context.timelogs[0].status = 'pending_ch';

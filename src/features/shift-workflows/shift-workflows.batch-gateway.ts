@@ -21,7 +21,6 @@ const messages: Record<string, string> = {
   shift_workflow_invalid: 'Společná evidence obsahuje neplatné údaje.',
   shift_workflow_incomplete: 'Doplňte alespoň jeden záznam a platné časy ve všech odesílaných částech.',
   shift_workflow_day_invalid: 'Některý záznam dne se nepodařilo ověřit. Obnovte evidenci.',
-  shift_workflow_set_invalid: 'Seznam propojených výkazů se změnil. Obnovte evidenci.',
   shift_workflow_approver_mismatch: 'Propojené směny musí mít stejného určeného schvalovatele. Upravte nastavení směn.',
   shift_workflow_note_required: 'Doplňte důvod a vyberte dotčenou směnu.',
   shift_workflow_round_invalid: 'Schvalovací kolo není úplné. Obnovte evidenci.',
@@ -32,6 +31,9 @@ function errorFor(error: NonNullable<RpcResponse['error']>, hasInvoiceChange: bo
     return new ShiftWorkflowError('invalid', 'Přílohu teď nelze změnit. Zrušte změnu přílohy a odešlete hodiny.');
   }
   if (hasInvoiceChange && error.message === 'invoice_billing_request_reuse') return shiftWorkflowConflict();
+  if (error.message === 'shift_workflow_set_invalid') {
+    return new ShiftWorkflowError('conflict', 'Stav výkazu se mezitím změnil. Načtěte evidenci znovu.');
+  }
   if (error.code === 'PT409' || error.code === '40001' || error.code === 'P0002') return shiftWorkflowConflict();
   if (error.code === '42501') return new ShiftWorkflowError('denied', 'K tomuto kroku nemáte oprávnění.');
   return error.message && messages[error.message]

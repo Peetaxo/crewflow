@@ -174,6 +174,9 @@ export function SharedCrewEvidenceDialog({ data, session, actorProfileId, actorU
         secondaryActions={disputing ? <button type="button" disabled={locked} onClick={() => setDisputing(false)}>Zrušit nesouhlas</button>
           : (!reviewing || confirming) && secondary} status={status}>
         {message && <p ref={alertRef} tabIndex={-1} role="alert" className="text-sm text-[var(--nodu-error-text)]">{message}</p>}
+        {(state.needsReload || state.refreshError || !report) && <Button variant="outline" disabled={state.busy || working} onClick={() => {
+          if (!(state.dirty || invoice.draft) || window.confirm('Znovu načíst evidenci a zahodit neuložené změny?')) onReload();
+        }}>Znovu načíst evidenci</Button>}
         {round?.note && <p className="whitespace-pre-wrap text-sm">{round.note}</p>}
         {!reviewing && round?.status === 'pending_crew_confirmation' && drafts.length > 0 && <div className="flex flex-wrap gap-2">
           <Button variant={confirming ? 'default' : 'outline'} disabled={locked || state.dirty} onClick={() => switchCohort('confirmation')}>Upravit potvrzované kolo</Button>
@@ -226,9 +229,6 @@ export function SharedCrewEvidenceDialog({ data, session, actorProfileId, actorU
           const result = await session.retry();
           if (alive.current && result.round && result.round.status !== 'pending_crew_confirmation') { invoice.reset(); setDisputing(false); setReviewing(false); setReturnToReview(false); }
         }); }}>Opakovat stejný požadavek</Button>}
-        {(state.needsReload || state.refreshError || !report) && <Button variant="outline" disabled={state.busy || working} onClick={() => {
-          if (!(state.dirty || invoice.draft) || window.confirm('Znovu načíst evidenci a zahodit neuložené změny?')) onReload();
-        }}>Znovu načíst evidenci</Button>}
       </CrewEvidenceShell>
       <Dialog.Root open={confirmClose} onOpenChange={setConfirmClose}>
         <ApprovalStepDialogContent onBack={() => setConfirmClose(false)} overlayClassName="z-[100]" className="z-[101]">

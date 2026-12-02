@@ -534,6 +534,10 @@ tbody tr:hover td {
 }
 
 .nodu-mobile-crew-nav--4 {
+  border-radius: 24px;
+  padding: 3px; /* 4 px inset including the border */
+  gap: 2px;
+  min-height: 58px;
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
@@ -554,6 +558,11 @@ tbody tr:hover td {
     background-color 160ms ease,
     color 160ms ease,
     box-shadow 160ms ease;
+}
+
+.nodu-mobile-crew-nav--4 .nodu-mobile-crew-nav-item {
+  border-radius: 20px;
+  min-height: 50px;
 }
 
 .nodu-mobile-crew-nav-item--active {

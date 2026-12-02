@@ -10,9 +10,10 @@ import { loadShiftEvidenceData, type ShiftEvidenceData } from './shift-evidence-
 import { createShiftEvidenceSession, type ShiftEvidenceSession } from './shift-evidence-session';
 import { refreshShiftEvidence, writeShiftEvidenceBatch } from './shift-evidence-write';
 import SharedTimelogEditor from './SharedTimelogEditor';
+import { NewCrewEvidenceDialog } from '../timelogs/components/NewCrewEvidenceDialog';
 
 function EvidenceSessionHost(props: { data: ShiftEvidenceData; workflows: ReturnType<typeof useShiftWorkflows>;
-  signal: AbortSignal; onClose: () => void; onReload: () => void; sessionKey: string; fromMyReports: boolean }) {
+  signal: AbortSignal; onClose: () => void; onReload: () => void; sessionKey: string; fromMyReports: boolean; initialDate?: string; reviewDraft?: boolean }) {
   const [session, setSession] = useState<ShiftEvidenceSession | null>(null);
   const initial = useRef(props);
   // StrictMode's cleanup retires the probe session. Each setup creates a fresh
@@ -26,6 +27,8 @@ function EvidenceSessionHost(props: { data: ShiftEvidenceData; workflows: Return
       write: (command, current, invoice) => writeShiftEvidenceBatch(workflows.scope, command, current, invoice),
       onSaved: () => refreshShiftEvidence(assertCurrent, workflows.reload),
     });
+    if (initial.current.initialDate && data.context.activeRound?.status === 'pending_crew_confirmation'
+      && !data.context.activeRound.eventIds.includes(data.openedEventId!)) next.setCohort('drafts');
     setSession(next);
     return () => next.dispose();
   }, []);
@@ -33,13 +36,15 @@ function EvidenceSessionHost(props: { data: ShiftEvidenceData; workflows: Return
   const scope = props.workflows.scope;
   const actorProfileId = scope.source === 'local' && scope.profileId ? localShiftWorkflowId('profile', scope.profileId) : scope.profileId;
   return <SharedTimelogEditor source={props.workflows.scope.source} data={props.data} role={props.workflows.scope.role} session={session} editorSessionKey={props.sessionKey}
-    actorProfileId={actorProfileId} actorUserId={props.workflows.scope.userId} fromMyReports={props.fromMyReports} onClose={props.onClose} onReload={props.onReload} />;
+    actorProfileId={actorProfileId} actorUserId={props.workflows.scope.userId} fromMyReports={props.fromMyReports} initialDate={props.initialDate} reviewDraft={props.reviewDraft} onClose={props.onClose} onReload={props.onReload} />;
 }
 
-function EvidenceLoadSession({ workflows, opened, onClose, legacy, fromMyReports }: {
-  workflows: ReturnType<typeof useShiftWorkflows>; opened: Timelog; onClose: () => void; legacy: ReactNode; fromMyReports: boolean;
+function EvidenceLoadSession({ workflows, opened, onClose, legacy, fromMyReports, initialDate }: {
+  workflows: ReturnType<typeof useShiftWorkflows>; opened: Timelog; onClose: () => void; legacy: ReactNode; fromMyReports: boolean; initialDate?: string;
 }) {
   const initial = useRef({ workflows, opened, fromMyReports });
+  const reviewDraft = useRef(false);
+  const { setEditingTimelog } = useAppContext();
   const [state, setState] = useState<{ data: ShiftEvidenceData; signal: AbortSignal; key: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const lifetime = useRef<AbortController | null>(null);
@@ -67,9 +72,22 @@ function EvidenceLoadSession({ workflows, opened, onClose, legacy, fromMyReports
     }
   }, []);
   useEffect(() => { void load(); }, [load]);
-  if (state?.data.legacy) return legacy;
+  const refreshedLegacy = state?.data.legacy && opened.id < 0 ? state.data.legacyReport : undefined;
+  useEffect(() => {
+    if (refreshedLegacy) setEditingTimelog(refreshedLegacy, initialDate);
+  }, [refreshedLegacy, initialDate, setEditingTimelog]);
+  if (state?.data.legacy) return refreshedLegacy ? null : legacy;
+  if (state && initialDate && opened.id < 0 && workflows.scope.role === 'crew'
+    && state.data.context.workflowId === null && state.data.context.activeRound === null && !state.data.context.timelogs.length) {
+    return <NewCrewEvidenceDialog key={state.key} opened={opened} event={state.data.events[0]} contractor={state.data.contractor}
+      date={initialDate} onClose={onClose} onReload={() => { void load(); }} onReview={saved => {
+        initial.current.opened = saved;
+        reviewDraft.current = true;
+        void load();
+      }} />;
+  }
   if (state) return <EvidenceSessionHost key={state.key} data={state.data} signal={state.signal} workflows={workflows}
-    onClose={onClose} onReload={() => { void load(); }} fromMyReports={fromMyReports} sessionKey={`${workflows.scopeKey}:${state.key}`} />;
+    onClose={onClose} onReload={() => { void load(); }} initialDate={initialDate} reviewDraft={reviewDraft.current} fromMyReports={fromMyReports} sessionKey={`${workflows.scopeKey}:${state.key}`} />;
   return <Dialog.Root open onOpenChange={open => { if (!open) onClose(); }}><Dialog.Portal>
     <Dialog.Overlay className="fixed inset-0 z-[92] bg-black/40" />
     <Dialog.Content aria-describedby={undefined} className="fixed left-1/2 top-1/2 z-[93] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 space-y-4 rounded-2xl bg-[rgb(var(--nodu-paper-rgb))] p-6 text-[var(--nodu-text)]"
@@ -82,10 +100,10 @@ function EvidenceLoadSession({ workflows, opened, onClose, legacy, fromMyReports
 }
 
 export default function SharedTimelogEntry({ legacy }: { legacy: ReactNode }) {
-  const { editingTimelog, setEditingTimelog, currentTab } = useAppContext();
+  const { editingTimelog, editingTimelogDate, setEditingTimelog, currentTab } = useAppContext();
   const workflows = useShiftWorkflows(Boolean(editingTimelog));
   if (!editingTimelog || !workflows.ready) return null;
   const identity = editingTimelog.supabaseId ?? `local:${editingTimelog.id}`;
-  return <EvidenceLoadSession key={`${workflows.scopeKey}:${identity}:${editingTimelog.contractorProfileId}`} workflows={workflows}
-    opened={editingTimelog} fromMyReports={currentTab === 'my-timelogs'} onClose={() => setEditingTimelog(null)} legacy={legacy} />;
+  return <EvidenceLoadSession key={`${workflows.scopeKey}:${identity}:${editingTimelog.eid}:${editingTimelog.contractorProfileId}`} workflows={workflows}
+    opened={editingTimelog} initialDate={editingTimelogDate} fromMyReports={currentTab === 'my-timelogs'} onClose={() => setEditingTimelog(null)} legacy={legacy} />;
 }

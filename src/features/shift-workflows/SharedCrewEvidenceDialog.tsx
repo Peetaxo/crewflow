@@ -19,7 +19,7 @@ import type { SharedTimelogEditorProps } from './SharedTimelogEditor';
 import { useShiftInvoiceDraft } from './useShiftInvoiceDraft';
 
 export function SharedCrewEvidenceDialog({ data, session, actorProfileId, actorUserId, source = appDataSource,
-  editorSessionKey, onClose, onReload, fromMyReports }: SharedTimelogEditorProps) {
+  editorSessionKey, onClose, onReload, fromMyReports, initialDate, reviewDraft }: SharedTimelogEditorProps) {
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
   const { context } = state;
   const round = context.activeRound;
@@ -32,9 +32,9 @@ export function SharedCrewEvidenceDialog({ data, session, actorProfileId, actorU
   const openedReport = data.context.timelogs.find(item => item.eventSupabaseId === openedEventId);
   const initialSummary = Boolean(fromMyReports && openedReport && openedReport.status !== 'draft' && openedReport.status !== 'rejected');
   const [eventId, setEventId] = useState(openedEventId);
-  const [selectedDate, setSelectedDate] = useState<string>();
+  const [selectedDate, setSelectedDate] = useState(initialDate);
   const [page, setPage] = useState<ManagerReportPage>('editor');
-  const [reviewing, setReviewing] = useState(initialSummary);
+  const [reviewing, setReviewing] = useState(initialSummary || Boolean(reviewDraft && !context.workflowId && openedReport?.status === 'draft' && !getTimelogValidationError(openedReport)));
   const [returnToReview, setReturnToReview] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
   const [disputing, setDisputing] = useState(false);

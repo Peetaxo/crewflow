@@ -82,6 +82,7 @@ const getReadOnlyTimelogCopy = (status: Timelog['status']) => {
 
 type MobileTimelogSessionProps = {
   initialTimelog: Timelog;
+  initialDate?: string;
   event: Event;
   contractor: Contractor;
   role: Role;
@@ -91,7 +92,7 @@ type MobileTimelogSessionProps = {
   onContractorDetail: () => void;
 };
 
-const MobileTimelogSession = ({ initialTimelog, event, contractor, role, actorProfileId, fromMyReports, setEditingTimelog, onContractorDetail }: MobileTimelogSessionProps) => {
+const MobileTimelogSession = ({ initialTimelog, initialDate, event, contractor, role, actorProfileId, fromMyReports, setEditingTimelog, onContractorDetail }: MobileTimelogSessionProps) => {
   const [editingTimelog, setDraft] = React.useState(initialTimelog);
   const latestDraftRef = React.useRef(initialTimelog);
   const [editorSessionKey] = React.useState(() => String(initialTimelog.supabaseId ?? initialTimelog.id));
@@ -440,7 +441,7 @@ const MobileTimelogSession = ({ initialTimelog, event, contractor, role, actorPr
         idle: '', pending: 'Ukládám návrh...', saved: 'Uloženo v návrhu', error: 'Návrh se nepodařilo uložit',
       }[autosaveState]);
     return <SingleCrewEvidenceDialog draft={editingTimelog} event={event} contractor={contractor} busy={isSaving}
-      readOnly={isReadOnly} fromMyReports={fromMyReports} status={status} feedback={feedback} onClose={closeEditor} onChange={handleChange}
+      readOnly={isReadOnly} initialDate={initialDate} fromMyReports={fromMyReports} status={status} feedback={feedback} onClose={closeEditor} onChange={handleChange}
       onSave={handleSaveDraft} onSubmit={confirmSubmitForReview} onDispute={submitDispute} />;
   }
 
@@ -522,7 +523,7 @@ const MobileTimelogSession = ({ initialTimelog, event, contractor, role, actorPr
 
 const MobileTimelogEditModal: React.FC = () => {
   const { currentProfileId } = useAuth();
-  const { editingTimelog, setEditingTimelog, setCurrentTab, setSelectedContractorProfileId, role, currentTab } = useAppContext();
+  const { editingTimelog, editingTimelogDate, setEditingTimelog, setCurrentTab, setSelectedContractorProfileId, role, currentTab } = useAppContext();
   const { contractors, events } = getTimelogDependencies();
   if (!editingTimelog) return null;
   const contractor = contractors.find((item) => item.profileId === editingTimelog.contractorProfileId);
@@ -538,7 +539,7 @@ const MobileTimelogEditModal: React.FC = () => {
   ]);
   return <MobileTimelogSession
     key={identity}
-    initialTimelog={editingTimelog}
+    initialTimelog={editingTimelog} initialDate={editingTimelogDate}
     event={event}
     contractor={contractor}
     role={role} actorProfileId={currentProfileId} fromMyReports={currentTab === 'my-timelogs'}

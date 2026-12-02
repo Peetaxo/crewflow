@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Event, Timelog } from '../types';
 import MyShiftsView from './MyShiftsView';
@@ -42,14 +42,10 @@ describe('Crew overview and reports consistency', () => {
   });
   afterEach(cleanup);
 
-  it('defaults to the same all-period report scope as the overview on desktop', () => {
+  it('keeps the all-period report history in Moje výkazy on desktop', () => {
     data.mobile = false;
     const overview = render(<MyShiftsView />);
-    fireEvent.click(screen.getByRole('button', { name: 'Všechny moje výkazy' }));
-    const summary = screen.getByRole('region', { name: 'Výkazy' });
-    expect(within(summary).getByText('Všechna období · počty výkazů')).toBeInTheDocument();
-    expect(within(summary).getByRole('button', { name: 'Ve zpracování3' })).toBeInTheDocument();
-    expect(within(summary).getByRole('button', { name: 'Schválené, fakturované a zaplacené4' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Všechny moje výkazy' })).toBeNull();
     overview.unmount();
 
     render(<TimelogsView scope="mine" />);
@@ -91,17 +87,6 @@ describe('Crew overview and reports consistency', () => {
     expect(screen.getByText('1 výkaz')).toBeInTheDocument();
     expect(screen.getByText('Akce 7')).toBeInTheDocument();
     expect(screen.queryByText('Akce 5')).not.toBeInTheDocument();
-  });
-
-  it('shows approved, invoiced, and paid reports together in the explicitly labeled category', async () => {
-    render(<MyShiftsView />);
-    fireEvent.click(screen.getByRole('button', { name: 'Všechny moje výkazy' }));
-    const summary = within(screen.getByRole('region', { name: 'Výkazy' }));
-    fireEvent.click(summary.getByRole('button', { name: 'Schválené, fakturované a zaplacené4' }));
-    expect(await summary.findByText('Akce 4')).toBeInTheDocument();
-    expect(summary.getByText('Akce 5')).toBeInTheDocument();
-    expect(summary.getByText('Akce 6')).toBeInTheDocument();
-    expect(summary.queryByText('Akce 8')).not.toBeInTheDocument();
   });
 
   it('uses the loaded report month when reports arrive after the first render', () => {

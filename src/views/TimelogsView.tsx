@@ -44,6 +44,7 @@ import { CrewTimelogRow, type CrewTimelogListMode } from '../features/timelogs/c
 import { MobileCrewTimelogToolbar } from '../features/timelogs/components/MobileCrewTimelogToolbar';
 import { MobileApprovalToolbar } from '../features/timelogs/components/MobileApprovalToolbar';
 import { MobileApprovalHistory } from '../features/timelogs/components/MobileApprovalHistory';
+import { OverviewReportList } from '../features/timelogs/components/OverviewReportList';
 import './approval-queue.css';
 
 interface TimelogsViewProps {
@@ -605,6 +606,20 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
   const detailOpen = selectedEvent !== null && groupedByEvent.some(group => group.eventId === selectedEvent);
   const compactQueue = mobileApprovals && showingInbox && viewMode === 'event' && groupedByEvent.length >= 5;
   const mobileList = mobileApprovals && !detailOpen;
+  if (isCrewMineScope && (timelogFilter === 'overview-earned' || timelogFilter === 'overview-pending' || timelogFilter === 'overview-missing')) {
+    const reports = timelogsQuery.data ?? [];
+    const loadMessage = eventsQuery.isError || timelogsQuery.isError ? 'Výkazy se nepodařilo načíst.'
+      : !eventsQuery.data || !timelogsQuery.data ? 'Načítám výkazy…' : '';
+    return <OverviewReportList filter={timelogFilter} events={eventsQuery.data ?? []}
+      reports={reports} profileId={currentProfileId} contractor={findContractor(currentProfileId)}
+      mobile={mobileCrewMine} search={searchQuery} loadMessage={loadMessage}
+      onFilter={selectTimelogFilter} openReport={setEditingTimelog} onClearIncomeFilter={month => {
+        setSelectedTimelogMonth(format(startOfMonth(month), 'yyyy-MM-dd'));
+        setTimelogPeriodMode('month');
+        selectTimelogFilter('all');
+      }} />;
+  }
+
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-approval-queue-shell={mobileApprovals || mobileCrewMine || undefined}
       className={mobileCrewMine ? 'crew-timelogs' : undefined}>

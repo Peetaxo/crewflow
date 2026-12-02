@@ -18,7 +18,7 @@ export function CrewTimelogRow({
   status: TimelogStatus;
   mode: CrewTimelogListMode;
   onOpen?: () => void;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   const [expanded, setExpanded] = useState(false);
   const inbox = mode === 'inbox';

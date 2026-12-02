@@ -143,7 +143,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     isAuthenticated && !isAuthLoading && !isRoleSwitching
     && Boolean(currentUserId && currentProfileId && authRole) && authRole === role
   );
-  const [editingTimelog, setEditingTimelog] = useScopedPrivateState<Timelog>(evidenceScopeKey, evidenceReady);
+  const [timelogEditor, setTimelogEditor] = useScopedPrivateState<{ report: Timelog; date?: string }>(evidenceScopeKey, evidenceReady);
+  const editingTimelog = timelogEditor?.report ?? null;
+  const setEditingTimelog = useCallback((report: Timelog | null, date?: string) => {
+    setTimelogEditor(report ? { report, date } : null);
+  }, [setTimelogEditor]);
   const [editingProject, setEditingProject] = useScopedPrivateState<Project>(evidenceScopeKey, evidenceReady);
   const [editingReceipt, setEditingReceipt] = useScopedPrivateState<ReceiptItem>(evidenceScopeKey, evidenceReady);
   const [editingClient, setEditingClient] = useScopedPrivateState<Client>(evidenceScopeKey, evidenceReady);
@@ -395,7 +399,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     selectedEventId, setSelectedEventId,
     selectedProjectIdForStats, setSelectedProjectIdForStats,
     selectedClientIdForStats, setSelectedClientIdForStats,
-    editingTimelog, setEditingTimelog,
+    editingTimelog, setEditingTimelog, editingTimelogDate: timelogEditor?.date,
     editingProject, setEditingProject,
     editingReceipt, setEditingReceipt,
     editingClient, setEditingClient,

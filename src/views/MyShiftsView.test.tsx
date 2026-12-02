@@ -1,5 +1,5 @@
 import React from 'react';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Contractor, Event, EventCrewAssignment, Timelog, TimelogDay } from '../types';
 import MyShiftsView from './MyShiftsView';
@@ -94,126 +94,130 @@ describe('MyShiftsView next shift', () => {
     expect(Boolean(screen.queryByRole('button', { name: 'Upozornění' }))).toBe(role === 'crew');
   });
 
-  it('selects the event with the earliest remaining assigned date, ignoring event boundaries and past rows', () => {
-    data.events.push(createEvent({ id: 2, name: 'Druhá akce', startDate: '2999-04-21' }));
-    data.timelogs = [
-      createTimelog(1, [day('2999-04-28'), day('2999-04-19')]),
-      createTimelog(2, [day('2999-04-26'), day('2999-04-24', '10:00')]),
-    ];
-
+  it('uses the official shift and keeps entered evidence out of the upcoming schedule', () => {
+    data.events = [createEvent({ startDate: '2999-04-21', endDate: '2999-04-21', job: 'JTI001' }),
+      createEvent({ id: 2, name: 'Večerní gala', job: 'GAL018', startDate: '2999-04-22', endDate: '2999-04-22' })];
+    data.assignments = data.events.map(event => ({ eventId: event.id, contractorProfileId: 'crew-1', name: 'Petr' }));
+    data.timelogs = [createTimelog(1, [day('2999-04-21', '20:30')])];
     render(<MyShiftsView />);
-
-    const next = screen.getByRole('region', { name: 'Druhá akce' });
-    expect(within(next).getByRole('heading', { name: 'Druhá akce' })).toBeInTheDocument();
-    expect(next).toHaveTextContent('24. 4. · 10:00–18:00');
-  });
-
-  it.each([{ reports: [] }, { reports: [createTimelog(1, [])] }])('shows a confirmed future assignment without a dated report ($reports)', ({ reports }) => {
-    vi.setSystemTime(new Date(2026, 11, 1, 10, 0));
-    data.events = [
-      createEvent({ name: 'Prosincová akce', startDate: '2026-12-17', endDate: '2026-12-17' }),
-      createEvent({ id: 2, name: 'Cizí směna', startDate: '2026-12-10', endDate: '2026-12-10' }),
-    ];
-    data.timelogs = reports;
-    data.assignments = [
-      { eventId: 1, contractorProfileId: 'crew-1', name: 'Petr' },
-      { eventId: 2, contractorProfileId: 'crew-2', name: 'Jana' },
-    ];
-
-    render(<MyShiftsView />);
-
-    const shift = screen.getByRole('region', { name: 'Prosincová akce' });
-    expect(shift).toHaveTextContent('17. 12.');
-    expect(shift).toHaveTextContent('Čas zatím neurčen');
-    expect(screen.queryByText('Cizí směna')).not.toBeInTheDocument();
-  });
-
-  it('keeps a confirmed dated shift when its report has already been approved', () => {
-    data.assignments = [{ eventId: 1, contractorProfileId: 'crew-1', name: 'Petr' }];
-    data.timelogs = [{ ...createTimelog(1, [day('2999-04-25', '10:00')]), status: 'approved' }];
-
-    render(<MyShiftsView />);
-
-    expect(screen.getByRole('region', { name: 'Veletrh' })).toHaveTextContent('25. 4. · 10:00–18:00');
-  });
-
-  it('orders assigned clocks numerically across events on the same date', () => {
-    data.events.push(createEvent({ id: 2, name: 'Ranní akce', startTime: '20:00' }));
-    data.timelogs = [createTimelog(1, [day('2999-04-25', '10:00')]), createTimelog(2, [day('2999-04-25', '9:00')])];
-
-    render(<MyShiftsView />);
-
-    const next = screen.getByRole('region', { name: 'Ranní akce' });
-    expect(within(next).getByText('9:00–18:00')).toBeInTheDocument();
-  });
-
-  it('shows an undetermined clock for a dated assignment with no time', () => {
-    data.timelogs = [createTimelog(1, [day('2999-04-25', '')])];
-
-    render(<MyShiftsView />);
-
-    const next = screen.getByRole('region', { name: 'Veletrh' });
-    expect(within(next).getByText('Čas zatím neurčen')).toBeInTheDocument();
-    expect(next).not.toHaveTextContent('14:00');
-  });
-
-  it.each([
-    { days: [] },
-    { days: [day('2999-04-19')] },
-    { days: [day('')] },
-  ])('does not invent a next shift without remaining dated assignments ($days)', ({ days }) => {
-    data.timelogs = [createTimelog(1, days)];
-
-    render(<MyShiftsView />);
-
-    expect(screen.getByRole('region', { name: 'Zatím žádná směna' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Všechny moje výkazy', expanded: false }));
-    expect(screen.getByRole('button', { name: 'Rozpracované1' })).toBeInTheDocument();
-  });
-
-  it('renders without crashing when the only assigned future date is malformed', () => {
-    data.timelogs = [createTimelog(1, [day('2999-4-25 ')])];
-
-    expect(() => render(<MyShiftsView />)).not.toThrow();
-
-    expect(screen.getByRole('region', { name: 'Zatím žádná směna' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Všechny moje výkazy', expanded: false }));
-    expect(screen.getByRole('button', { name: 'Rozpracované1' })).toBeInTheDocument();
-  });
-
-  it('recognizes an assignment whose event reference is the exact UUID alias', () => {
-    data.timelogs = [{ ...createTimelog(1, [day('2999-04-25')]), eid: 'event-uuid-1' as unknown as number }];
-
-    render(<MyShiftsView />);
-
-    const next = screen.getByRole('region', { name: 'Veletrh' });
-    expect(within(next).getByText('09:00–18:00')).toBeInTheDocument();
-  });
-
-  it('retains event boundary display for legacy schedules', () => {
-    data.events = [createEvent({ scheduleVersion: undefined })];
-    data.timelogs = [createTimelog(1, [day('2999-04-25', '')])];
-
-    render(<MyShiftsView />);
-
-    const next = screen.getByRole('region', { name: 'Veletrh' });
-    expect(within(next).getByText('14:00–18:00')).toBeInTheDocument();
-  });
-
-  it('opens the assigned day and subsequent days of the same event', () => {
-    data.timelogs = [createTimelog(1, [day('2999-04-22'), day('2999-04-20'), day('2999-04-21')])];
-    render(<MyShiftsView />);
-    expect(screen.getByRole('heading', { name: 'Dnešní směna' })).toBeVisible();
     const main = screen.getByRole('region', { name: 'Veletrh' });
-    expect(main).toHaveTextContent('9 hodin');
-    fireEvent.click(within(main).getByRole('button', { name: 'Detail směny' }));
-    expect(data.setCurrentTab).toHaveBeenCalledWith('events');
-    expect(data.setSelectedEventId).toHaveBeenCalledWith('event-uuid-1');
-    expect(data.setEventTab).toHaveBeenCalledWith('overview');
-    fireEvent.click(screen.getByRole('button', { name: /Další směna Veletrh, 21. 4./ }));
-    fireEvent.click(screen.getByText('Další naplánované směny (1)'));
-    fireEvent.click(screen.getByRole('button', { name: /Další směna Veletrh, 22. 4./ }));
-    expect(data.setSelectedEventId).toHaveBeenCalledTimes(3);
+    expect(main).toHaveTextContent('14:00–18:00');
+    expect(main).not.toHaveTextContent('20:30');
+    const next = screen.getByRole('button', { name: /Další směna Večerní gala/ });
+    expect(next).toHaveTextContent('22. 4. · 14:00–18:00 · GAL018');
+    fireEvent.click(next);
+    expect(data.setSelectedEventId).toHaveBeenCalledWith('event-uuid-2');
+  });
+
+  it('offers the oldest two missing entries and the filtered destination for all', () => {
+    data.events = [1, 2, 3].map(id => createEvent({ id, name: `Akce ${id}`, job: `JOB${id}`,
+      startDate: `2999-04-0${id}`, endDate: `2999-04-0${id}` }));
+    data.assignments = data.events.map(event => ({ eventId: event.id, contractorProfileId: 'crew-1', name: 'Petr' }));
+    render(<MyShiftsView />);
+    const missing = within(screen.getByRole('region', { name: 'Zapsat hodiny' }));
+    expect(missing.getByText('Akce 1')).toBeVisible();
+    expect(missing.getByText('Akce 2')).toBeVisible();
+    expect(missing.queryByText('Akce 3')).toBeNull();
+    fireEvent.click(missing.getByRole('button', { name: 'Zobrazit všechny 3 k doplnění' }));
+    expect(data.setCurrentTab).toHaveBeenCalledWith('my-timelogs');
+    expect(data.setTimelogFilter).toHaveBeenCalledWith('overview-missing');
+  });
+
+  describe('management personal shifts', () => {
+    beforeEach(() => { data.role = 'crewhead'; });
+    it('selects the event with the earliest remaining assigned date, ignoring event boundaries and past rows', () => {
+      data.events.push(createEvent({ id: 2, name: 'Druhá akce', startDate: '2999-04-21' }));
+      data.timelogs = [
+        createTimelog(1, [day('2999-04-28'), day('2999-04-19')]),
+        createTimelog(2, [day('2999-04-26'), day('2999-04-24', '10:00')]),
+      ];
+
+      render(<MyShiftsView />);
+
+      const next = screen.getByRole('region', { name: 'Druhá akce' });
+      expect(within(next).getByRole('heading', { name: 'Druhá akce' })).toBeInTheDocument();
+      expect(next).toHaveTextContent('24. 4. · 10:00–18:00');
+    });
+
+    it('orders assigned clocks numerically across events on the same date', () => {
+      data.events.push(createEvent({ id: 2, name: 'Ranní akce', startTime: '20:00' }));
+      data.timelogs = [createTimelog(1, [day('2999-04-25', '10:00')]), createTimelog(2, [day('2999-04-25', '9:00')])];
+
+      render(<MyShiftsView />);
+
+      const next = screen.getByRole('region', { name: 'Ranní akce' });
+      expect(within(next).getByText('9:00–18:00')).toBeInTheDocument();
+    });
+
+    it('shows an undetermined clock for a dated assignment with no time', () => {
+      data.timelogs = [createTimelog(1, [day('2999-04-25', '')])];
+
+      render(<MyShiftsView />);
+
+      const next = screen.getByRole('region', { name: 'Veletrh' });
+      expect(within(next).getByText('Čas zatím neurčen')).toBeInTheDocument();
+      expect(next).not.toHaveTextContent('14:00');
+    });
+
+    it.each([
+      { days: [] },
+      { days: [day('2999-04-19')] },
+      { days: [day('')] },
+    ])('does not invent a next shift without remaining dated assignments ($days)', ({ days }) => {
+      data.timelogs = [createTimelog(1, days)];
+
+      render(<MyShiftsView />);
+
+      expect(screen.getByRole('region', { name: 'Zatím žádná směna' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Všechny moje výkazy', expanded: false }));
+      expect(screen.getByRole('button', { name: 'Rozpracované1' })).toBeInTheDocument();
+    });
+
+    it('renders without crashing when the only assigned future date is malformed', () => {
+      data.timelogs = [createTimelog(1, [day('2999-4-25 ')])];
+
+      expect(() => render(<MyShiftsView />)).not.toThrow();
+
+      expect(screen.getByRole('region', { name: 'Zatím žádná směna' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Všechny moje výkazy', expanded: false }));
+      expect(screen.getByRole('button', { name: 'Rozpracované1' })).toBeInTheDocument();
+    });
+
+    it('recognizes an assignment whose event reference is the exact UUID alias', () => {
+      data.timelogs = [{ ...createTimelog(1, [day('2999-04-25')]), eid: 'event-uuid-1' as unknown as number }];
+
+      render(<MyShiftsView />);
+
+      const next = screen.getByRole('region', { name: 'Veletrh' });
+      expect(within(next).getByText('09:00–18:00')).toBeInTheDocument();
+    });
+
+    it('retains event boundary display for legacy schedules', () => {
+      data.events = [createEvent({ scheduleVersion: undefined })];
+      data.timelogs = [createTimelog(1, [day('2999-04-25', '')])];
+
+      render(<MyShiftsView />);
+
+      const next = screen.getByRole('region', { name: 'Veletrh' });
+      expect(within(next).getByText('14:00–18:00')).toBeInTheDocument();
+    });
+
+    it('opens the assigned day and subsequent days of the same event', () => {
+      data.timelogs = [createTimelog(1, [day('2999-04-22'), day('2999-04-20'), day('2999-04-21')])];
+      render(<MyShiftsView />);
+      expect(screen.getByRole('heading', { name: 'Dnešní směna' })).toBeVisible();
+      const main = screen.getByRole('region', { name: 'Veletrh' });
+      expect(main).toHaveTextContent('9 hodin');
+      fireEvent.click(within(main).getByRole('button', { name: 'Detail směny' }));
+      expect(data.setCurrentTab).toHaveBeenCalledWith('events');
+      expect(data.setSelectedEventId).toHaveBeenCalledWith('event-uuid-1');
+      expect(data.setEventTab).toHaveBeenCalledWith('overview');
+      fireEvent.click(screen.getByRole('button', { name: /Další směna Veletrh, 21. 4./ }));
+      fireEvent.click(screen.getByText('Další naplánované směny (1)'));
+      fireEvent.click(screen.getByRole('button', { name: /Další směna Veletrh, 22. 4./ }));
+      expect(data.setSelectedEventId).toHaveBeenCalledTimes(3);
+    });
+
   });
 
   it('opens returns and requests for confirmation, and keeps a disputed report visible while production resolves it', () => {
@@ -247,15 +251,12 @@ describe('MyShiftsView next shift', () => {
     ];
     render(<MyShiftsView />);
     const month = within(screen.getByRole('region', { name: 'Odměna za duben' }));
-    const toggle = screen.getByRole('button', { name: 'Všechny moje výkazy' });
-    toggle.scrollIntoView = vi.fn();
+    expect(screen.queryByRole('button', { name: 'Všechny moje výkazy' })).toBeNull();
     fireEvent.click(month.getByRole('button', { name: /Vyděláno\s+300\s+Kč/ }));
-    expect(screen.getByRole('button', { name: /Schválené, fakturované a zaplacené/, pressed: true })).toBeVisible();
-    await waitFor(() => expect(toggle.scrollIntoView).toHaveBeenCalledWith({ block: 'start' }));
-    expect(toggle).toHaveFocus();
-    fireEvent.click(screen.getByRole('button', { name: 'Všechny moje výkazy', expanded: true }));
+    expect(data.setCurrentTab).toHaveBeenCalledWith('my-timelogs');
+    expect(data.setTimelogFilter).toHaveBeenLastCalledWith('overview-earned');
     fireEvent.click(month.getByRole('button', { name: /Ke\s+schválení\s+200\s+Kč/ }));
-    expect(screen.getByRole('button', { name: /Ve zpracování/, pressed: true })).toBeVisible();
+    expect(data.setTimelogFilter).toHaveBeenLastCalledWith('overview-pending');
     const chart = within(screen.getByRole('region', { name: 'Příjmy za období' }));
     expect(chart.getByRole('button', { name: /duben\s+2999,\s+300\s+Kč/, pressed: true })).toBeVisible();
     fireEvent.click(chart.getByRole('button', { name: /březen\s+2999,\s+1\s+106\s+Kč/ }));
@@ -270,7 +271,8 @@ describe('MyShiftsView next shift', () => {
     expect(chart.getByText('100 Kč')).toBeVisible();
   });
 
-  it('keeps the income chart last and reveals matching reports when a search starts', () => {
+  it('keeps searchable reports available to management in personal shifts', () => {
+    data.role = 'crewhead';
     data.timelogs = [createTimelog(1, [day('2999-04-19')])];
     const view = render(<MyShiftsView />);
     const toggle = screen.getByRole('button', { name: 'Všechny moje výkazy', expanded: false });

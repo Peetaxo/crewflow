@@ -1166,7 +1166,9 @@ export const approveAllTimelogsForEvent = async (
   return updateTimelogStatuses(localTimelogIds, 'coo', options);
 };
 
-export const createTimelog = async (timelog: Omit<Timelog, 'id'>): Promise<Timelog> => {
+export const createTimelog = async (
+  timelog: Omit<Timelog, 'id'>, options: { requireMissingAssignmentReport?: boolean } = {},
+): Promise<Timelog> => {
   assertCompleteForStatus(timelog, timelog.status);
   const normalizedDays = sortTimelogDays(timelog.days);
   if (normalizedDays.length === 0) {
@@ -1193,6 +1195,15 @@ export const createTimelog = async (timelog: Omit<Timelog, 'id'>): Promise<Timel
       id: Math.max(0, ...(getLocalAppState().timelogs ?? []).map((item) => item.id)) + 1,
       days: normalizedDays,
     };
+    if (options.requireMissingAssignmentReport && !persistsToSupabase) {
+      const current = getLocalAppState();
+      if (current.timelogs.some(report => report.eid === timelog.eid && report.contractorProfileId === timelog.contractorProfileId)) {
+        throw new Error('Výkaz již existuje. Načtěte evidenci znovu.');
+      }
+      if (!current.eventCrewAssignments.some(row => row.eventId === timelog.eid && row.contractorProfileId === timelog.contractorProfileId)) {
+        throw new Error('Přiřazení ke směně se změnilo. Načtěte evidenci znovu.');
+      }
+    }
     let persistedTimelog = normalizedTimelog;
 
     if (persistsToSupabase && supabase) {

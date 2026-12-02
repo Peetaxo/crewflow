@@ -38,7 +38,8 @@ export interface AppContextType {
   selectedClientIdForStats: number | null;
   setSelectedClientIdForStats: (id: number | null) => void;
   editingTimelog: Timelog | null;
-  setEditingTimelog: (t: Timelog | null) => void;
+  editingTimelogDate?: string;
+  setEditingTimelog: (t: Timelog | null, date?: string) => void;
   editingProject: Project | null;
   setEditingProject: (p: Project | null) => void;
   editingReceipt: ReceiptItem | null;

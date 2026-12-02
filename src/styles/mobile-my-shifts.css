@@ -207,3 +207,63 @@
 @media (min-width: 1024px) {
   .nodu-my-shifts-card-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+[data-crew-overview] .crew-next-row {
+  margin-top: 16px;
+  min-height: 66px;
+  padding: 8px 12px;
+  border: 1px solid var(--crew-rule);
+  border-radius: 13px;
+}
+[data-crew-overview] .crew-next-description > small,
+[data-crew-overview] .crew-shift-heading time {
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 12px;
+}
+.crew-shift-client { margin-top: 4px; font-size: 12px; color: #cfbfae; }
+[data-crew-overview] .nodu-my-shifts-stats-grid button {
+  position: relative;
+  padding-inline: 14px 22px;
+  overflow-wrap: anywhere;
+}
+[data-crew-overview] .nodu-my-shifts-stats-grid button > svg {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--crew-soft);
+}
+.crew-missing-hours {
+  margin-top: 16px;
+  overflow: hidden;
+  border: 1px solid var(--crew-alert-rule);
+  border-radius: 13px;
+  background: var(--nodu-surface);
+}
+.crew-missing-hours h2, .crew-missing-hours button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 14px;
+  text-align: left;
+}
+.crew-missing-hours h2, .crew-missing-hours[data-single] button {
+  color: var(--crew-alert);
+  background: var(--crew-alert-bg);
+  font-size: 15px;
+  font-weight: 650;
+}
+.crew-missing-hours button { min-height: 53px; }
+.crew-missing-hours button + button { border-top: 1px solid var(--crew-alert-rule); }
+.crew-missing-hours button > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.crew-missing-hours button > svg { flex: none; color: var(--crew-alert); }
+.crew-missing-hours strong, .crew-missing-hours small { display: block; }
+.crew-missing-hours strong { font-size: 14px; }
+.crew-missing-hours small { color: var(--crew-soft); font-size: 12px; margin-top: 3px; }
+.crew-missing-hours .crew-missing-all { justify-content: space-between; min-height: 44px; color: var(--crew-alert); font-size: 13px; font-weight: 650; }
+[data-crew-overview] .crew-shift-heading time::first-letter { text-transform: uppercase; }
+.crew-missing-hours { --crew-alert: #8d4008; --crew-alert-bg: #fff5eb; --crew-alert-rule: #ecd7c4; }
+.dark .crew-missing-hours { --crew-alert: #ffc18c; --crew-alert-bg: #39291f; --crew-alert-rule: #674b37; }

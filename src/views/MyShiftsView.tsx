@@ -1,5 +1,8 @@
+import { useCrewOverviewSchedule } from '../features/crew/queries/useCrewOverviewSchedule';
+import { useCrewClock } from '../features/crew/queries/useCrewClock';
+import { useOpenMissingHours } from '../features/timelogs/hooks/useOpenMissingHours';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, ChevronRight, Clock3, MessageCircle, Undo2 } from 'lucide-react';
+import { ArrowRight, ChevronRight, ClipboardPenLine, Clock3, MessageCircle, Undo2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { format, isSameMonth, isValid, parseISO } from 'date-fns';
 import { cs } from 'date-fns/locale';
@@ -60,6 +63,35 @@ function actionTitle(report: Timelog) {
   return '1 výkaz k potvrzení';
 }
 
+type MissingHoursTask = ReturnType<typeof useCrewOverviewSchedule>['missing'][number];
+
+function CrewMissingHours({ tasks, onOpen, onShowAll }: {
+  tasks: MissingHoursTask[];
+  onOpen: (item: MissingHoursTask) => void;
+  onShowAll: () => void;
+}) {
+  if (!tasks.length) return null;
+  return (
+    <section className="crew-missing-hours" aria-label="Zapsat hodiny" data-single={tasks.length === 1 || undefined}>
+      {tasks.length > 1 && <h2><ClipboardPenLine size={19} />Zapsat hodiny</h2>}
+      {tasks.slice(0, 2).map(item => {
+        const single = tasks.length === 1;
+        const dates = item.dates.map(date => csDate(date, 'd. M.')).join(', ');
+        const detail = [dates, item.event.job].filter(Boolean).join(' · ');
+        return <button type="button" key={item.key} onClick={() => onOpen(item)}>
+          {single && <ClipboardPenLine size={21} />}
+          <span><strong>{single ? 'Zapsat hodiny' : item.event.name}</strong>
+            <small>{single ? `${item.event.name} · ${detail}` : detail}</small></span>
+          <ChevronRight size={17} />
+        </button>;
+      })}
+      {tasks.length > 2 && <button className="crew-missing-all" type="button" onClick={onShowAll}>
+        Zobrazit všechny {tasks.length} k doplnění <ArrowRight size={16} />
+      </button>}
+    </section>
+  );
+}
+
 const MyShiftsView = () => {
   const { role, searchQuery, setCurrentTab, setEditingTimelog, setEventTab, setSelectedEventId, setTimelogFilter } = useAppContext();
   const { currentProfileId } = useAuth();
@@ -71,7 +103,10 @@ const MyShiftsView = () => {
   const [activeTab, setActiveTab] = useState<CrewOverviewTimelogTab>('drafts');
   const [reportsOpen, setReportsOpen] = useState(() => Boolean(searchQuery.trim()));
   const reportsToggle = useRef<HTMLButtonElement>(null);
-  const today = format(new Date(), 'yyyy-MM-dd');
+  const now = useCrewClock();
+  const today = format(now, 'yyyy-MM-dd');
+  const isCrew = role === 'crew';
+  const openMissingHours = useOpenMissingHours();
 
   useEffect(() => {
     const refresh = () => setContractors(getContractors() ?? []);
@@ -85,8 +120,9 @@ const MyShiftsView = () => {
   const myTimelogs = useMemo(() => (timelogsQuery.data ?? []).filter(report =>
     currentProfileId && report.contractorProfileId === currentProfileId), [timelogsQuery.data, currentProfileId]);
   const categorized = useMemo(() => categorizeCrewTimelogs(myTimelogs, events, today), [myTimelogs, events, today]);
-  const shifts = useMemo(() => {
-    if (!currentProfileId) return [];
+  const overview = useCrewOverviewSchedule(events, myTimelogs, isCrew ? currentProfileId : null, now);
+  const managementShifts = useMemo(() => {
+    if (isCrew || !currentProfileId) return [];
     const reportsByEvent = new Map<Event, Timelog[]>();
     for (const report of myTimelogs) {
       const event = findEvent(report);
@@ -117,9 +153,11 @@ const MyShiftsView = () => {
       return [{ ...schedule, date: event.startDate, sortKey: `${event.startDate}T${time}`,
         key: `assignment:${event.supabaseId ?? event.id}`, event }];
     }).sort((a, b) => a.sortKey.localeCompare(b.sortKey));
-  }, [currentProfileId, events, findEvent, myTimelogs, readEventDetail, today]);
+  }, [isCrew, currentProfileId, events, findEvent, myTimelogs, readEventDetail, today]);
+  const shifts = isCrew ? overview.shifts : managementShifts;
   const [firstShift, secondShift] = shifts;
   const project = resolveShiftProject(firstShift?.event, projects);
+  const client = firstShift?.event.client || (project?.client === 'Bez klienta' ? null : project?.client);
   const actionable = useMemo(() => myTimelogs.filter(report =>
     report.status === 'rejected' || report.status === 'pending_crew_confirmation' || report.crewDisputedAt)
     .sort((a, b) => Number(b.status === 'rejected') - Number(a.status === 'rejected')
@@ -157,7 +195,15 @@ const MyShiftsView = () => {
     setTimelogFilter(report.status);
     setEditingTimelog(report);
   };
+  const openCrewList = (filter: string) => {
+    setCurrentTab('my-timelogs');
+    setTimelogFilter(filter);
+  };
   const openReports = (tab: CrewOverviewTimelogTab) => {
+    if (isCrew) {
+      openCrewList(tab === 'invoiced' ? 'overview-earned' : 'overview-pending');
+      return;
+    }
     setActiveTab(tab);
     setReportsOpen(true);
     requestAnimationFrame(() => {
@@ -167,13 +213,13 @@ const MyShiftsView = () => {
   };
   const renderNext = (shift: typeof shifts[number]) => <button className="crew-next-row" type="button" key={shift.key}
     onClick={() => openEventDetail(shift.event)} aria-label={`Další směna ${shift.event.name}, ${csDate(shift.date, 'd. M.')}, ${shift.time}`}>
-    <span className="crew-date-tile" aria-hidden="true"><small>{csDate(shift.date, 'EEEEEE')}</small>{csDate(shift.date, 'dd')}</span>
+    <span className="crew-date-tile" aria-hidden="true"><small>{csDate(shift.date, 'EEEEEE')}</small>{csDate(shift.date, 'd')}</span>
     <span className="crew-next-description"><small>Další směna</small><strong>{shift.event.name}</strong>
-      <span>{csDate(shift.date, 'd. M.')} · {shift.time}</span></span><ChevronRight size={17} aria-hidden="true" />
+      <span>{csDate(shift.date, 'd. M.')} · {shift.time}{isCrew && shift.event.job && ` · ${shift.event.job}`}</span></span><ChevronRight size={17} aria-hidden="true" />
   </button>;
 
   return (
-    <div className="nodu-my-shifts-shell">
+    <div className="nodu-my-shifts-shell" data-crew-overview={isCrew || undefined}>
       {role === 'crew' ? <MobileCrewPageHeader title="Přehled" /> : <header className="crew-home-header">
         <h1><img src="/nodu-mark.svg" alt="" />Přehled</h1>
         <span className="crew-home-role">{role === 'crewhead' ? 'CH' : 'COO'}</span>
@@ -187,7 +233,8 @@ const MyShiftsView = () => {
         {firstShift ? <>
           <div className="crew-shift-status"><span>Potvrzená směna</span>{project && project.id !== 'Bez projektu' && <small>{project.id}</small>}</div>
           <h3 id="my-shifts-next-title">{firstShift.event.name}</h3>
-          <p className="crew-shift-place">{[project?.client, firstShift.event.address || firstShift.event.city].filter(Boolean).join(' · ')}</p>
+          <p className="crew-shift-place">{isCrew ? firstShift.event.address || firstShift.event.city : [project?.client, firstShift.event.address || firstShift.event.city].filter(Boolean).join(' · ')}</p>
+          {isCrew && client && <p className="crew-shift-client">{client}</p>}
           <div className="crew-shift-clock"><Clock3 size={17} aria-hidden="true" /><span>
             {firstShift.date !== today && <small>{csDate(firstShift.date, 'd. M.')} · </small>}{firstShift.time}</span>
             {firstShift.duration && <span className="crew-shift-duration">{firstShift.duration}</span>}
@@ -202,6 +249,9 @@ const MyShiftsView = () => {
       {secondShift && renderNext(secondShift)}
       {shifts.length > 2 && <details className="crew-extra-shifts"><summary>Další naplánované směny ({shifts.length - 2})</summary>
         {shifts.slice(2).map(renderNext)}</details>}
+
+      {isCrew && !dataLoading && <CrewMissingHours tasks={overview.missing} onOpen={openMissingHours}
+        onShowAll={() => openCrewList('overview-missing')} />}
 
       {actionable.length > 0 && <section className="nodu-my-shifts-action-panel" aria-label="Výkazy k dořešení">
         {actionable.map(report => {
@@ -220,10 +270,11 @@ const MyShiftsView = () => {
       <section className="crew-month-reward" aria-labelledby="crew-month-reward-title">
         <h2 id="crew-month-reward-title">Odměna za {csDate(today, 'LLLL')}</h2>
         <div className="nodu-my-shifts-stats-grid">
-          <button type="button" onClick={() => openReports('invoiced')}><span>Vyděláno</span>{' '}<strong>{amountUnavailable ? '—' : displayTimelogMoney(monthTotals.earned)}</strong></button>
-          <button type="button" onClick={() => openReports('processing')}><span>Ke schválení</span>{' '}<strong>{amountUnavailable ? '—' : displayTimelogMoney(monthTotals.pending)}</strong></button>
+          <button type="button" onClick={() => openReports('invoiced')} disabled={isCrew && !!amountUnavailable}><span>Vyděláno</span>{' '}<strong>{amountUnavailable ? '—' : displayTimelogMoney(monthTotals.earned)}</strong>{isCrew && <ChevronRight size={15} aria-hidden="true" />}</button>
+          <button type="button" onClick={() => openReports('processing')} disabled={isCrew && !!amountUnavailable}><span>Ke schválení</span>{' '}<strong>{amountUnavailable ? '—' : displayTimelogMoney(monthTotals.pending)}</strong>{isCrew && <ChevronRight size={15} aria-hidden="true" />}</button>
         </div>
       </section>
+      {!isCrew && <>
       <button ref={reportsToggle} type="button" className="crew-reports-toggle" aria-expanded={reportsOpen}
         aria-controls="crew-overview-reports" onClick={() => setReportsOpen(open => !open)}>
         Všechny moje výkazy <ChevronRight size={16} aria-hidden="true" />
@@ -269,6 +320,7 @@ const MyShiftsView = () => {
           </AnimatePresence>
         </>}
       </section>
+      </>}
       <CrewIncomeChart days={income} unavailable={amountUnavailable} />
     </div>
   );

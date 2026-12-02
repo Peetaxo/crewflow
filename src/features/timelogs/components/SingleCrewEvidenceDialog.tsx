@@ -17,6 +17,7 @@ interface Props {
   status?: ReactNode;
   readOnly: boolean;
   fromMyReports?: boolean;
+  initialDate?: string;
   feedback?: ReactNode;
   onClose: () => void;
   onChange: (next: Timelog) => void;
@@ -25,10 +26,10 @@ interface Props {
   onDispute: (reason: string) => void;
 }
 
-export function SingleCrewEvidenceDialog({ draft, event, contractor, busy, status, readOnly, fromMyReports, feedback,
+export function SingleCrewEvidenceDialog({ draft, event, contractor, busy, status, readOnly, fromMyReports, initialDate, feedback,
   onClose, onChange, onSave, onSubmit, onDispute }: Props) {
   const [page, setPage] = useState<ManagerReportPage>('editor');
-  const [date, setDate] = useState<string>();
+  const [date, setDate] = useState(initialDate);
   const proposal = draft.status === 'pending_crew_confirmation';
   const initialSummary = Boolean(fromMyReports && (readOnly || proposal));
   const [reviewing, setReviewing] = useState(initialSummary);

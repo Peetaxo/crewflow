@@ -586,6 +586,86 @@ describe('TimelogsView', () => {
     expect(screen.getByText('Žádné záznamy pro tento filtr')).toBeInTheDocument();
   });
 
+  it.each([true, false])('opens exact monthly reward contributions and clears the overview filter (mobile=%s)', async (mobile) => {
+    mobileMockState.isMobile = mobile;
+    mockExternalApprovalModules();
+    const day = (date: string, from = '09:00', to = '11:00') => ({ d: date, f: from, t: to, type: 'provoz' as const });
+    const earned = { ...timelogs[0], status: 'paid' as const, km: 10, days: [day('2026-03-31'), day('2026-04-01')] };
+    const pending = { ...timelogs[1], contractorProfileId: 'profile-1', status: 'pending_coo' as const, days: [day('2026-04-02', '09:00', '10:00')] };
+    const other = { ...earned, id: 8, contractorProfileId: 'someone-else' };
+    const future = { ...earned, id: 9, days: [day('2026-05-01', '09:00', '12:00')], km: 0 };
+    const reports = [earned, pending, future, other, { ...pending, id: 10, status: 'pending_crew_confirmation' as const }];
+    let now = new Date(2026, 3, 30);
+    vi.doMock('../features/crew/queries/useCrewClock', () => ({ useCrewClock: () => now }));
+    vi.doMock('../context/useAppContext', () => ({ useAppContext: () => {
+      const [timelogFilter, setTimelogFilter] = React.useState('overview-earned');
+      return { ...mockContext, role: 'crew', timelogFilter, setTimelogFilter };
+    } }));
+    vi.doMock('../app/providers/useAuth', () => ({ useAuth: () => ({ currentProfileId: 'profile-1' }) }));
+    vi.doMock('../features/timelogs/queries/useTimelogsQuery', () => ({ useTimelogsQuery: () => ({ data: reports }) }));
+    vi.doMock('../features/timelogs/services/timelogs.service', () => ({ getTimelogDependencies: () => ({ contractors, events }) }));
+    const { default: TimelogsView } = await import('./TimelogsView');
+    const view = render(<TimelogsView scope="mine" />);
+    const combo = () => screen.getByRole('combobox', { name: 'Stav výkazů' });
+    expect(screen.getByText('Duben 2026')).toBeVisible();
+    expect(combo()).toHaveValue('overview-earned');
+    expect(screen.getAllByRole('button', { name: /^Otevřít výkaz/ })).toHaveLength(1);
+    expect(screen.getByText('500 Kč')).toBeVisible();
+    expect(screen.getByText('2 h')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Otevřít výkaz Ploom Chodov' }));
+    expect(mockContext.setEditingTimelog).toHaveBeenLastCalledWith(earned);
+    fireEvent.change(combo(), { target: { value: 'overview-pending' } });
+    expect(screen.getAllByRole('button', { name: /^Otevřít výkaz/ })).toHaveLength(1);
+    expect(screen.getByText('250 Kč')).toBeVisible();
+    expect(screen.getByText('Ploom Zlicin')).toBeVisible();
+
+    now = new Date(2026, 4, 1);
+    view.rerender(<TimelogsView scope="mine" />);
+    expect(screen.getByText('Květen 2026')).toBeVisible();
+    expect(screen.queryByText('Ploom Zlicin')).toBeNull();
+    fireEvent.change(combo(), { target: { value: 'overview-earned' } });
+    expect(screen.getByText('750 Kč')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Předchozí měsíc výkazů' }));
+    expect(screen.getByText('500 Kč')).toBeVisible();
+    fireEvent.change(combo(), { target: { value: 'all' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Všechny výkazy', pressed: true })).toBeVisible());
+    expect(screen.getByText(/^duben 2026$/i)).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Vyděláno' })).toBeNull();
+  });
+
+  it('opens every missing-hours event and updates the filtered inbox when its schedule is refreshed', async () => {
+    mockExternalApprovalModules();
+    const rows = events.map((event, index) => ({
+      event, date: event.startDate, dates: [event.startDate], key: String(event.id), report: index === 0 ? timelogs[0] : undefined,
+    }));
+    let missing = rows;
+    const openMissing = vi.fn();
+    vi.doMock('../features/crew/queries/useCrewOverviewSchedule', () => ({ useCrewOverviewSchedule: () => ({ missing, shifts: [] }) }));
+    vi.doMock('../features/timelogs/hooks/useOpenMissingHours', () => ({ useOpenMissingHours: () => openMissing }));
+    vi.doMock('../context/useAppContext', () => ({ useAppContext: () => {
+      const [timelogFilter, setTimelogFilter] = React.useState('overview-missing');
+      return { ...mockContext, role: 'crew', timelogFilter, setTimelogFilter };
+    } }));
+    vi.doMock('../app/providers/useAuth', () => ({ useAuth: () => ({ currentProfileId: 'profile-1' }) }));
+    vi.doMock('../features/timelogs/queries/useTimelogsQuery', () => ({ useTimelogsQuery: () => ({ data: timelogs }) }));
+    vi.doMock('../features/timelogs/services/timelogs.service', () => ({ getTimelogDependencies: () => ({ contractors, events }) }));
+    const { default: TimelogsView } = await import('./TimelogsView');
+    const view = render(<TimelogsView scope="mine" />);
+    expect(screen.getByRole('button', { name: 'Čeká na mě', pressed: true })).toBeVisible();
+    expect(screen.getByRole('combobox', { name: 'Stav výkazů' })).toHaveValue('overview-missing');
+    for (const row of rows) {
+      fireEvent.click(screen.getByRole('button', { name: new RegExp(row.event.name) }));
+      expect(openMissing).toHaveBeenLastCalledWith(row);
+    }
+    missing = rows.slice(1);
+    view.rerender(<TimelogsView scope="mine" />);
+    expect(screen.queryByText('Ploom Chodov')).toBeNull();
+    expect(screen.getByText('Ploom Zlicin')).toBeVisible();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Stav výkazů' }), { target: { value: 'inbox' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: /Čeká na mě/, pressed: true })).toBeVisible());
+    expect(screen.queryByText('Doplnit hodiny')).toBeNull();
+  });
+
   it('opens each compact inbox report directly in the existing editor', async () => {
     mobileMockState.isMobile = true;
     mockExternalApprovalModules();

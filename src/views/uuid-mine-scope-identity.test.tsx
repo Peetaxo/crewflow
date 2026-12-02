@@ -284,7 +284,7 @@ vi.mock('../features/crew/services/crew.service', () => ({
 
 vi.mock('../features/events/services/events.service', () => ({
   getEvents: () => events,
-  getEventDetailData: () => ({ crewAssignments: [], hasExplicitRoster: false }),
+  getEventDetailData: (id: number) => ({ crewAssignments: [{ eventId: id, contractorProfileId: 'profile-uuid-' + id }], hasExplicitRoster: true }),
   fetchEventsSnapshot: async () => events,
   subscribeToEventChanges: () => () => undefined,
 }));
@@ -325,7 +325,7 @@ describe('UUID mine-scope identity', () => {
     render(<MyShiftsView />);
 
     expect(screen.getByRole('button', { name: 'Otevřít nastavení' })).toHaveTextContent('KC');
-    fireEvent.click(screen.getByRole('button', { name: 'Všechny moje výkazy' }));
+    expect(screen.queryByRole('button', { name: 'Všechny moje výkazy' })).toBeNull();
     expect(screen.getAllByText('Akce moje').length).toBeGreaterThan(0);
     expect(screen.queryByText('Akce prvni')).not.toBeInTheDocument();
   });

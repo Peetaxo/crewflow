@@ -27,6 +27,8 @@ export interface SharedTimelogEditorProps {
   actorProfileId: string | null; actorUserId: string | null;
   onClose: () => void; onReload: () => void;
   fromMyReports?: boolean;
+  initialDate?: string;
+  reviewDraft?: boolean;
 }
 export default function SharedTimelogEditor(props: SharedTimelogEditorProps) {
   return props.role === 'crew' ? <SharedCrewEvidenceDialog {...props} /> : <SharedManagerEvidenceDialog {...props} />;

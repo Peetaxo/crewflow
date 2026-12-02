@@ -4,10 +4,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import SharedTimelogEntry from './SharedTimelogEntry';
 import type { ShiftEvidenceData } from './shift-evidence-loader';
 import type { ShiftWorkflowScope } from './shift-workflows.contract';
-const mocks = vi.hoisted(() => ({ load: vi.fn(), write: vi.fn(), refresh: vi.fn(), close: vi.fn(), reload: vi.fn(), ready: true,
+const mocks = vi.hoisted(() => ({ load: vi.fn(), write: vi.fn(), refresh: vi.fn(), close: vi.fn(), create: vi.fn(), date: undefined as string | undefined, reload: vi.fn(), ready: true,
   scope: { source: 'supabase', role: 'crew', profileId: '00000000-0000-4000-8000-000000000003', userId: '00000000-0000-4000-8000-000000000004' } as ShiftWorkflowScope,
   opened: null as ShiftEvidenceData['context']['timelogs'][number] | null }));
-vi.mock('../../context/useAppContext', () => ({ useAppContext: () => ({ editingTimelog: mocks.opened, setEditingTimelog: mocks.close }) }));
+vi.mock('../../context/useAppContext', () => ({ useAppContext: () => ({ editingTimelog: mocks.opened, editingTimelogDate: mocks.date, setEditingTimelog: mocks.close }) }));
+vi.mock('../timelogs/services/timelogs.service', () => ({ createTimelog: mocks.create }));
 vi.mock('./useShiftWorkflows', () => ({ useShiftWorkflows: () => ({ ready: mocks.ready, scope: mocks.scope, scopeKey: JSON.stringify(mocks.scope), reload: mocks.reload }) }));
 vi.mock('./shift-evidence-loader', () => ({ loadShiftEvidenceData: mocks.load }));
 vi.mock('./shift-evidence-write', () => ({ writeShiftEvidenceBatch: mocks.write, refreshShiftEvidence: mocks.refresh }));
@@ -18,8 +19,67 @@ const value = (): ShiftEvidenceData => ({ legacy: false, contractor: { name: 'Cu
     timelogs: [{ id: 21, supabaseId: id(21), eid: 31, eventSupabaseId: id(31), contractorProfileId: id(3), status: 'draft', note: '', km: 0,
       updatedAt: '2026-09-29T10:00:00Z', days: [{ id: id(121), d: '2026-09-29', f: '08:00', t: '10:00', type: 'pripravy' }] }] } });
 describe('global shared evidence entry', () => {
-  beforeEach(() => { vi.clearAllMocks(); mocks.ready = true; mocks.scope = { source: 'supabase', role: 'crew', profileId: id(3), userId: id(4) };
+  beforeEach(() => { vi.clearAllMocks(); mocks.ready = true; mocks.date = undefined; mocks.scope = { source: 'supabase', role: 'crew', profileId: id(3), userId: id(4) };
     mocks.opened = value().context.timelogs[0]; mocks.load.mockResolvedValue(value()); mocks.write.mockRejectedValue(new Error('offline')); mocks.refresh.mockResolvedValue(undefined); });
+  it('opens the requested day without writing the existing draft', async () => {
+    const data = value();
+    data.events[0].endDate = '2026-09-30';
+    mocks.date = data.events[0].endDate;
+    mocks.load.mockResolvedValueOnce(data);
+    render(<SharedTimelogEntry legacy={<div>Old editor</div>} />);
+    expect(await screen.findByRole('button', { name: 'Vybrat den' })).toHaveTextContent('30. 9.');
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(mocks.write).not.toHaveBeenCalled();
+  });
+
+  function openMissing(linked = false) {
+    const data = value();
+    mocks.opened = { ...data.context.timelogs[0], id: -1, supabaseId: undefined, days: [] };
+    mocks.date = data.events[0].startDate;
+    mocks.load.mockResolvedValueOnce({ ...data, context: { ...data.context, workflowId: linked ? id(30) : null, timelogs: [] } });
+    render(<SharedTimelogEntry legacy={<div>Old editor</div>} />);
+    return data.context.timelogs[0];
+  }
+
+  it('creates a missing standalone draft only on save and returns to the caller', async () => {
+    const report = openMissing();
+    mocks.create.mockResolvedValueOnce(report);
+    expect(await screen.findByLabelText('Od')).toHaveValue('');
+    expect(mocks.create).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Od'), { target: { value: '08:00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Uložit výkaz' }));
+    await waitFor(() => expect(mocks.close).toHaveBeenCalledWith(null));
+    expect(mocks.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      status: 'draft', contractorProfileId: id(3), eventSupabaseId: id(31), days: [expect.objectContaining({ f: '08:00', t: '' })],
+    }), { requireMissingAssignmentReport: true });
+  });
+
+  it('creates a standalone draft then reviews and submits its canonical ID using the shared writer', async () => {
+    const report = openMissing();
+    mocks.create.mockResolvedValueOnce(report);
+    await screen.findByLabelText('Od');
+    fireEvent.click(screen.getByRole('button', { name: 'Zkontrolovat výkaz' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Doplňte platný čas');
+    expect(mocks.create).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Od'), { target: { value: '08:00' } });
+    fireEvent.change(screen.getByLabelText('Do'), { target: { value: '10:00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Zkontrolovat výkaz' }));
+    expect(await screen.findByRole('dialog', { name: 'Souhrn výkazu' })).toBeVisible();
+    expect(mocks.write).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Odeslat ke schválení' }));
+    await waitFor(() => expect(mocks.write).toHaveBeenCalledWith(mocks.scope, expect.objectContaining({
+      kind: 'submit', timelogs: [expect.objectContaining({ id: report.supabaseId })],
+    }), expect.any(Function), undefined));
+    expect(mocks.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a missing linked report in the shared recovery flow', async () => {
+    openMissing(true);
+    expect(await screen.findByRole('button', { name: 'Znovu načíst evidenci' })).toBeVisible();
+    expect(screen.queryByLabelText('Od')).toBeNull();
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
   it('creates a live editable session in StrictMode rather than retaining a disposed probe', async () => {
     await act(async () => { render(<StrictMode><SharedTimelogEntry legacy={<div>Old editor</div>} /></StrictMode>); });
     const input = await screen.findByLabelText('Od'); fireEvent.change(input, { target: { value: '07:45' } });

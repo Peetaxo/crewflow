@@ -284,6 +284,7 @@ vi.mock('../features/crew/services/crew.service', () => ({
 
 vi.mock('../features/events/services/events.service', () => ({
   getEvents: () => events,
+  getEventDetailData: () => ({ crewAssignments: [], hasExplicitRoster: false }),
   fetchEventsSnapshot: async () => events,
   subscribeToEventChanges: () => () => undefined,
 }));

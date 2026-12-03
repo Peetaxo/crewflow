@@ -14,6 +14,7 @@ import { NewCrewEvidenceDialog } from '../timelogs/components/NewCrewEvidenceDia
 
 function EvidenceSessionHost(props: { data: ShiftEvidenceData; workflows: ReturnType<typeof useShiftWorkflows>;
   signal: AbortSignal; onClose: () => void; onReload: () => void; sessionKey: string; fromMyReports: boolean; initialDate?: string; reviewDraft?: boolean }) {
+  const { setCurrentTab } = useAppContext();
   const [session, setSession] = useState<ShiftEvidenceSession | null>(null);
   const initial = useRef(props);
   // StrictMode's cleanup retires the probe session. Each setup creates a fresh
@@ -36,7 +37,7 @@ function EvidenceSessionHost(props: { data: ShiftEvidenceData; workflows: Return
   const scope = props.workflows.scope;
   const actorProfileId = scope.source === 'local' && scope.profileId ? localShiftWorkflowId('profile', scope.profileId) : scope.profileId;
   return <SharedTimelogEditor source={props.workflows.scope.source} data={props.data} role={props.workflows.scope.role} session={session} editorSessionKey={props.sessionKey}
-    actorProfileId={actorProfileId} actorUserId={props.workflows.scope.userId} fromMyReports={props.fromMyReports} initialDate={props.initialDate} reviewDraft={props.reviewDraft} onClose={props.onClose} onReload={props.onReload} />;
+    actorProfileId={actorProfileId} actorUserId={props.workflows.scope.userId} fromMyReports={props.fromMyReports} initialDate={props.initialDate} reviewDraft={props.reviewDraft} onClose={props.onClose} onReload={props.onReload} onBackToReports={() => { props.onClose(); setCurrentTab('my-timelogs'); }} />;
 }
 
 function EvidenceLoadSession({ workflows, opened, onClose, legacy, fromMyReports, initialDate }: {

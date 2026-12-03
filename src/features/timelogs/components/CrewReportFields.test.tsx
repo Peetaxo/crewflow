@@ -24,11 +24,14 @@ it('opens an editable first interval without recording planned work, skipping fr
   fireEvent.change(screen.getByLabelText('Od'), { target: { value: '19:00' } });
   fireEvent.change(screen.getByLabelText('Do'), { target: { value: '02:00' } });
   fireEvent.click(screen.getByText('Přidat časový úsek'));
-  fireEvent.click(screen.getByText('Jídlo a poznámky ke dni'));
-  fireEvent.change(screen.getByLabelText('Poznámka k úseku 1'), { target: { value: 'Noční převoz' } });
+  fireEvent.change(screen.getByLabelText('Poznámka ke dni'), { target: { value: 'Noční převoz' } });
   fireEvent.change(screen.getByLabelText('Jídlo v úseku 1'), { target: { value: 'vecere' } });
-  fireEvent.change(screen.getByLabelText('Cestovné celkem (km)'), { target: { value: '25' } });
-  expect(changed.mock.lastCall?.[0]).toMatchObject({ km: 25, days: [
+  expect(screen.queryByLabelText('Cestovné celkem (km)')).toBeNull();
+  fireEvent.click(screen.getByLabelText('Předchozí den'));
+  expect(screen.getByLabelText('Poznámka ke dni')).toHaveValue('');
+  fireEvent.click(screen.getByLabelText('Další den'));
+  expect(screen.getByLabelText('Poznámka ke dni')).toHaveValue('Noční převoz');
+  expect(changed.mock.lastCall?.[0]).toMatchObject({ km: 0, days: [
     { d: '2026-07-15', f: '19:00', t: '02:00', note: 'Noční převoz', meals: ['vecere'] },
     { d: '2026-07-15', f: '', t: '', note: '' },
   ] });
@@ -68,4 +71,27 @@ it('shows the original time only on the changed day of a report awaiting crew co
   view.rerender(<ManagerReportFields crew event={event} timelog={{ ...report, status: 'rejected', reviewNote: 'Zkontroluj vykázané hodiny.' }}
     contractor={person} onChange={vi.fn()} />);
   expect(screen.queryByText(/Původní konec/)).toBeNull();
+});
+
+it('retains existing interval notes and keeps day notes with the date when deleting an interval', () => {
+  const d = event.startDate;
+  const report: Timelog = { ...initial, days: [
+    { d, f: '08:00', t: '10:00', type: 'instal', note: 'První poznámka' },
+    { d, f: '14:00', t: '17:00', type: 'provoz', note: 'Druhá poznámka' },
+  ] };
+  const changed = vi.fn();
+  function Editor() {
+    const [current, setCurrent] = useState(report);
+    return <ManagerReportFields crew timelog={current} event={event} contractor={person}
+      onChange={next => { changed(next); setCurrent(next); }} />;
+  }
+  render(<Editor />);
+  expect(screen.getByLabelText('Poznámka ke dni · 08:00–10:00')).toHaveValue('První poznámka');
+  expect(screen.getByLabelText('Poznámka ke dni · 14:00–17:00')).toHaveValue('Druhá poznámka');
+  expect(changed).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Odebrat úsek 1' }));
+  expect(screen.getByLabelText('Poznámka ke dni')).toHaveValue('První poznámka\nDruhá poznámka');
+  expect(changed.mock.lastCall?.[0].days).toEqual([{ ...report.days[1], note: 'První poznámka\nDruhá poznámka' }]);
+  fireEvent.click(screen.getByRole('button', { name: 'Odebrat úsek 1' }));
+  expect(changed.mock.lastCall?.[0].days[0]).toMatchObject({ d, f: '', t: '', note: 'První poznámka\nDruhá poznámka' });
 });

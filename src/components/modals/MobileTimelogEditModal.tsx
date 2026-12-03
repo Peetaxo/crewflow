@@ -1,4 +1,6 @@
 import React from 'react';
+import { Root as DialogRoot } from '@radix-ui/react-dialog';
+import { TimelogReviewContent, TimelogReviewDetails } from '../../features/timelogs/components/TimelogReviewDialog';
 import { X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../../app/providers/useAuth';
@@ -89,10 +91,11 @@ type MobileTimelogSessionProps = {
   actorProfileId?: string | null;
   fromMyReports: boolean;
   setEditingTimelog: (next: Timelog | null) => void;
+  onBackToReports: () => void;
   onContractorDetail: () => void;
 };
 
-const MobileTimelogSession = ({ initialTimelog, initialDate, event, contractor, role, actorProfileId, fromMyReports, setEditingTimelog, onContractorDetail }: MobileTimelogSessionProps) => {
+const MobileTimelogSession = ({ initialTimelog, initialDate, event, contractor, role, actorProfileId, fromMyReports, setEditingTimelog, onBackToReports, onContractorDetail }: MobileTimelogSessionProps) => {
   const [editingTimelog, setDraft] = React.useState(initialTimelog);
   const latestDraftRef = React.useRef(initialTimelog);
   const [editorSessionKey] = React.useState(() => String(initialTimelog.supabaseId ?? initialTimelog.id));
@@ -188,7 +191,7 @@ const MobileTimelogSession = ({ initialTimelog, initialDate, event, contractor, 
     }, autosaveDelayMs);
   };
 
-  const saveCurrentTimelog = async (status?: Timelog['status']) => {
+  const saveCurrentTimelog = async (status?: Timelog['status'], showReceipt = false) => {
     if (retiredRef.current || saveInFlightRef.current || !canEditTimelog(latestDraftRef.current, role, actorProfileId, event)) return;
     saveInFlightRef.current = true;
     setIsSaving(true);
@@ -198,10 +201,18 @@ const MobileTimelogSession = ({ initialTimelog, initialDate, event, contractor, 
       if (pending) await pending;
       if (retiredRef.current) return;
       const next = { ...latestDraftRef.current, ...(status ? { status } : {}) };
-      if (status || getTimelogDraftSignature(next) !== lastAutosavedSignatureRef.current) {
-        await saveTimelog(next);
+      const saved = status || getTimelogDraftSignature(next) !== lastAutosavedSignatureRef.current
+        ? await saveTimelog(next) : next;
+      if (retiredRef.current) return false;
+      if (showReceipt) {
+        latestDraftRef.current = saved;
+        setOriginalReport(saved);
+        setDraft(saved);
+        setEditingTimelog(saved);
+      } else {
+        closeEditor();
       }
-      if (!retiredRef.current) closeEditor();
+      return true;
     } finally {
       saveInFlightRef.current = false;
       if (!retiredRef.current) setIsSaving(false);
@@ -224,8 +235,7 @@ const MobileTimelogSession = ({ initialTimelog, initialDate, event, contractor, 
   };
   const confirmSubmitForReview = async () => {
     try {
-      await saveCurrentTimelog(editingTimelog.status === 'pending_crew_confirmation' ? correctionReviewStatus(editingTimelog) : 'pending_ch');
-      return true;
+      return Boolean(await saveCurrentTimelog(editingTimelog.status === 'pending_crew_confirmation' ? correctionReviewStatus(editingTimelog) : 'pending_ch', true));
     } catch (error) {
       if (!retiredRef.current) {
         const message = error instanceof Error ? error.message : 'Nepodařilo se odeslat výkaz ke kontrole.';
@@ -442,7 +452,20 @@ const MobileTimelogSession = ({ initialTimelog, initialDate, event, contractor, 
       }[autosaveState]);
     return <SingleCrewEvidenceDialog draft={editingTimelog} event={event} contractor={contractor} busy={isSaving}
       readOnly={isReadOnly} initialDate={initialDate} fromMyReports={fromMyReports} status={status} feedback={feedback} onClose={closeEditor} onChange={handleChange}
+      onBackToReports={() => { closeEditor(); onBackToReports(); }}
       onSave={handleSaveDraft} onSubmit={confirmSubmitForReview} onDispute={submitDispute} />;
+  }
+
+  if ((role === 'crewhead' && editingTimelog.status === 'pending_coo') || editingTimelog.status === 'approved') {
+    const backToReports = () => { closeEditor(); onBackToReports(); };
+    return <DialogRoot open onOpenChange={open => { if (!open) closeEditor(); }}>
+      <TimelogReviewContent role={role} person={contractor.name} event={event} busy={false} dismiss={closeEditor}>
+        <TimelogReviewDetails role={role} person={contractor.name} event={event} report={editingTimelog} busy={false}
+          canReadCrewNote={Boolean(actorProfileId && editingTimelog.approvals?.some(approval =>
+            approval.supersededAt === null && approval.approverProfileId === actorProfileId))}
+          rate={contractor.hasKnownRate === false ? undefined : contractor.rate} onClose={backToReports} />
+      </TimelogReviewContent>
+    </DialogRoot>;
   }
 
   return (
@@ -544,6 +567,7 @@ const MobileTimelogEditModal: React.FC = () => {
     contractor={contractor}
     role={role} actorProfileId={currentProfileId} fromMyReports={currentTab === 'my-timelogs'}
     setEditingTimelog={setEditingTimelog}
+    onBackToReports={() => setCurrentTab(role === 'crew' ? 'my-timelogs' : 'timelogs')}
     onContractorDetail={() => {
       if (!contractor.profileId) return;
       setSelectedContractorProfileId(contractor.profileId);

@@ -7,8 +7,11 @@ import { Textarea } from '../../components/ui/textarea';
 import type { Role } from '../../types';
 import { SharedCrewEvidenceDialog } from './SharedCrewEvidenceDialog';
 import { ShiftEvidenceTotal } from './ShiftEvidenceTotal';
+import { correctionDayChanges } from '../timelogs/services/timelog-change-summary';
 import { canEditTimelog } from '../timelogs/services/timelog-permissions';
 import { getActiveTimelogApproval } from '../timelogs/services/timelog-approval-state';
+import type { ShiftBatchResult } from './shift-workflows.batch-contract';
+import { ReturnReportForm } from '../timelogs/components/ReturnReportForm';
 import { ReviewActions, ReviewNav } from '../timelogs/components/TimelogReviewDialog';
 import { ManagerCorrectionShell } from '../timelogs/components/ManagerCorrectionShell';
 import type { ManagerReportPage } from '../timelogs/components/ManagerReportFields';
@@ -16,7 +19,7 @@ import { SharedReportOverview } from './SharedReportOverview';
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../../components/ui/dialog';
 import { ApprovalStepDialogContent } from '../timelogs/components/ApprovalStepDialogContent';
 import { useApprovalBackSwipe } from '../../hooks/useApprovalBackSwipe';
-import { CorrectionPreview, TimelogCorrectionNotice } from '../timelogs/components/TimelogCorrectionNotice';
+import { CorrectionPreview } from '../timelogs/components/TimelogCorrectionNotice';
 import TimelogEvidenceSection from './TimelogEvidenceSection';
 import type { ShiftEvidenceData } from './shift-evidence-loader';
 import type { ShiftEvidenceSession } from './shift-evidence-session';
@@ -25,7 +28,7 @@ import { serializeShiftReports } from './shift-workflows.batch-commands';
 export interface SharedTimelogEditorProps {
   source?: 'local' | 'supabase'; data: ShiftEvidenceData; role: Role; session: ShiftEvidenceSession; editorSessionKey: string;
   actorProfileId: string | null; actorUserId: string | null;
-  onClose: () => void; onReload: () => void;
+  onClose: () => void; onReload: () => void; onBackToReports?: () => void;
   fromMyReports?: boolean;
   initialDate?: string;
   reviewDraft?: boolean;
@@ -63,7 +66,12 @@ function SharedManagerEvidenceDialog({ data, role, session, editorSessionKey, ac
   const correctionEvent = correctionEvents.find(event => event.supabaseId === selectedCorrectionEvent) ?? correctionEvents[0];
   const correctionReport = frozen.find(report => report.eventSupabaseId === correctionEvent?.supabaseId);
   const editingRound = canCorrect && editingRoundId === round?.id && !!correctionReport && !!correctionEvent;
-  const changedReports = frozen.filter(report => session.originalReport(report) !== report);
+  const changedReports = frozen.filter(report => {
+    const original = session.originalReport(report);
+    if (original !== report) return true;
+    const baseline = original.crewDisputedAt && original.crewConfirmationSnapshot?.before;
+    return baseline && (baseline.km !== report.km || baseline.note !== report.note || correctionDayChanges(baseline, report).length > 0);
+  });
   const singleChange = reviewingChanges && changedReports.length === 1 ? changedReports[0] : undefined;
   const reviewEvent = singleChange && correctionEvents.find(event => event.supabaseId === singleChange.eventSupabaseId);
   const managerReview = !editingRound;
@@ -104,25 +112,24 @@ function SharedManagerEvidenceDialog({ data, role, session, editorSessionKey, ac
   const onlyAffectedEvent = round?.eventIds.length === 1;
   const affectedEventId = onlyAffectedEvent ? round.eventIds[0] : affectedEvent;
   const annotationsReady = reason.trim().length > 0 && Boolean(affectedEventId);
-  const finishReview = async (decision: () => Promise<unknown>) => {
-    await decision();
-    if (singleReport && alive.current && !session.getSnapshot().refreshError) onClose();
+  const finishReview = async (decision: () => Promise<ShiftBatchResult>) => {
+    const result = await decision();
+    if (!alive.current || session.getSnapshot().refreshError) return;
+    if (singleReport && result.round?.status !== 'pending_coo' && result.round?.status !== 'approved') onClose();
   };
-  const reasonLabel = editingRound ? 'Důvod úpravy pro crew' : 'Důvod vrácení nebo úpravy';
-  const reasonFields = <div className="space-y-3 rounded-2xl border border-[var(--nodu-border)] p-4">
-    <label className="block text-sm">{reasonLabel}<Textarea aria-label={reasonLabel} value={reason} onChange={(e) => setReason(e.target.value)} disabled={locked} /></label>
-    {!onlyAffectedEvent && (!editingRound || reviewingChanges) && <label className="block text-sm">Dotčená směna<select className="mt-1 block w-full rounded-xl border border-[var(--nodu-border)] bg-transparent p-2" aria-label="Dotčená směna" value={affectedEvent} disabled={locked} onChange={(e) => setAffectedEvent(e.target.value)}>
-      <option value="">Vyberte směnu</option>{data.events.filter((e) => round?.eventIds.includes(e.supabaseId!)).map((e) => <option key={e.supabaseId} value={e.supabaseId}>{e.name}</option>)}
-    </select></label>}
+  const affectedEventField = !onlyAffectedEvent && <label className="block text-sm">Dotčená směna
+    <select className="mt-1 block w-full rounded-xl border border-[var(--nodu-border)] bg-transparent p-2" value={affectedEvent}
+      disabled={locked} onChange={event => setAffectedEvent(event.target.value)}>
+      <option value="">Vyberte směnu</option>{data.events.filter(event => round?.eventIds.includes(event.supabaseId!)).map(event => <option key={event.supabaseId} value={event.supabaseId}>{event.name}</option>)}
+    </select></label>;
+  const reasonFields = <div className="space-y-3">
+    <label className="correction-reason correction-manager-reason"><span>Důvod změn pro Crew<small>Povinné</small></span><Textarea required aria-label="Důvod úpravy pro crew" value={reason} onChange={(e) => setReason(e.target.value)} disabled={locked} /></label>
+    {reviewingChanges && affectedEventField}
   </div>;
   const feedback = <>
     {(actionError || state.error) && <p role="alert" className="text-sm text-red-700">{actionError ?? state.error?.message}</p>}
     {state.refreshError && <p role="alert" className="text-sm">{state.refreshError.message}</p>}
-    {state.canRetry && <Button disabled={state.busy || actionBusy} onClick={() => { void run(async () => {
-      await session.retry();
-      if (!alive.current) return;
-      if (singleReport && !session.getSnapshot().refreshError) onClose();
-    }); }}>Opakovat stejný požadavek</Button>}
+    {state.canRetry && <Button disabled={state.busy || actionBusy} onClick={() => { void run(() => finishReview(session.retry)); }}>Opakovat stejný požadavek</Button>}
     {(state.needsReload || state.refreshError) && <Button variant="outline" disabled={state.busy || actionBusy} onClick={requestReload}>Znovu načíst evidenci</Button>}
     {confirmClose && !editingRound && <div role="alert" className="space-y-3 rounded-2xl border border-[var(--nodu-border)] p-4">
       <p>{state.canRetry || state.busy || actionBusy ? 'Uložení ještě není potvrzené. Po opětovném otevření zkontrolujte stav.' : 'V evidenci jsou neuložené změny.'}</p>
@@ -136,6 +143,17 @@ function SharedManagerEvidenceDialog({ data, role, session, editorSessionKey, ac
     ? (singleReport ? 'Schválit a poslat COO' : 'Předat celé kolo ke schválení')
     : (singleReport ? 'Schválit výkaz' : 'Schválit celé kolo');
   const returnLabel = singleReport ? 'Vrátit k opravě' : 'Vrátit celé kolo';
+  const editAction = canCorrect && {
+    label: 'Upravit výkaz', opensEditor: true, disabled: blocked || correctionEvents.length !== round.timelogIds.length, run: () => {
+      setSelectedCorrectionEvent(state.context.anchorEventId);
+      setManagerPage('editor');
+      setReviewingChanges(false);
+      setReason('');
+      setAffectedEvent('');
+      setActionError(null);
+      setEditingRoundId(round.id);
+    },
+  };
   const closeStep = () => {
     if (state.busy || actionBusy || state.canRetry) setConfirmClose(true);
     else setReviewStep(null);
@@ -147,54 +165,49 @@ function SharedManagerEvidenceDialog({ data, role, session, editorSessionKey, ac
         aria-describedby={undefined} aria-description={data.contractor.name}>
         {managerReview ? <>
           <ReviewNav titleRef={reviewHeading} role={role} busy={state.busy || actionBusy} onBack={requestClose} />
-          <div className="report-scroll"><div className="report-body">
+          <div className="report-scroll"><div className={disputed ? 'report-body report-review-body report-disputed-body' : 'report-body report-review-body'}>
             <SharedReportOverview data={data} reports={state.context.timelogs} round={round} role={role} canCooDecide={canCooDecide} canChDecide={canChDecide} />
             {round && round.timelogIds.length > 1 && <ShiftEvidenceTotal label="Celkem v aktuálním kole" reports={frozen} data={data} />}
             {!openStep && feedback}
           </div></div>
           {decisionStage && <ReviewActions
-            approve={{ label: approveLabel,
-              disabled: blocked || disputed || (!canChDecide && !canCooDecide), run: event => {
+            approve={disputed ? editAction : { label: approveLabel,
+              disabled: blocked || (!canChDecide && !canCooDecide), run: event => {
                 if (canCooDecide && source === 'supabase') {
                   stepTrigger.current = event.currentTarget;
                   setReviewStep('billing');
                 }
                 else void run(() => finishReview(() => session.transition(canChDecide ? 'handoff' : 'approve')));
               } }}
-            edit={canCorrect && { label: 'Upravit výkaz', disabled: blocked || correctionEvents.length !== round.timelogIds.length, run: () => {
-              setSelectedCorrectionEvent(state.context.anchorEventId);
-              setManagerPage('editor');
-              setReviewingChanges(false);
-              setReason('');
-              setAffectedEvent('');
-              setActionError(null);
-              setEditingRoundId(round.id);
-            } }}
+            edit={!disputed && editAction}
             sendBack={{ label: returnLabel, disabled: blocked || (!canChDecide && !canCooDecide), run: event => {
               stepTrigger.current = event.currentTarget;
               setReason('');
               setAffectedEvent('');
               setReviewStep('return');
             } }} />}
+          {!decisionStage && <ReviewActions approve={{ label: 'Zpět na výkazy', run: requestClose, disabled: state.busy || actionBusy }} />}
           <Dialog.Root open={Boolean(openStep)} onOpenChange={open => { if (!open) closeStep(); }}>
             <ApprovalStepDialogContent onBack={closeStep} busy={state.busy || actionBusy || confirmClose}
-              overlayClassName="z-[100]" className="z-[101] max-h-[85dvh] overflow-y-auto"
+              overlayClassName={openStep === 'return' ? 'z-[100] report-return-overlay' : 'z-[100]'}
+              className={openStep === 'return' ? 'z-[101] report-return-dialog' : 'z-[101] max-h-[85dvh] overflow-y-auto'}
               onCloseAutoFocus={event => {
                 if (stepTrigger.current?.isConnected) {
                   event.preventDefault();
                   stepTrigger.current.focus({ preventScroll: true });
                 }
               }}>
-              <DialogHeader><DialogTitle>{openStep === 'billing' ? 'Schválení výkazu' : returnLabel}</DialogTitle>
-                <DialogDescription>{openStep === 'billing' ? 'Zkontrolujte částku před schválením.' : 'Doplňte, co má crew ve výkazu opravit.'}</DialogDescription></DialogHeader>
-              {openStep === 'return' && <>
-                {reasonFields}
-                <DialogFooter><Button variant="outline" disabled={locked} onClick={closeStep}>Zrušit</Button>
-                  <Button disabled={blocked || !annotationsReady || (!canChDecide && !canCooDecide)} onClick={() => { void run(async () => {
-                    await finishReview(() => session.transition('return', { note: reason, affectedEventId }));
-                    if (alive.current && !session.getSnapshot().refreshError) setReviewStep(null);
-                  }); }}>{returnLabel}</Button></DialogFooter>
-              </>}
+              {openStep === 'billing' && <DialogHeader><DialogTitle>Schválení výkazu</DialogTitle>
+                <DialogDescription>Zkontrolujte částku před schválením.</DialogDescription></DialogHeader>}
+              {openStep === 'return' && <ReturnReportForm
+                title={singleReport ? 'Vrátit výkaz k opravě' : returnLabel} description="Doplň, co je potřeba opravit v evidenci hodin."
+                label="Důvod vrácení" value={reason} onChange={setReason} extra={affectedEventField}
+                onCancel={closeStep} busy={locked} disabled={blocked || !annotationsReady || (!canChDecide && !canCooDecide)}
+                confirmLabel={singleReport ? 'Vrátit výkaz' : returnLabel}
+                onSubmit={() => { void run(async () => {
+                  await finishReview(() => session.transition('return', { note: reason.trim(), affectedEventId }));
+                  if (alive.current && !session.getSnapshot().refreshError) setReviewStep(null);
+                }); }} />}
               {openStep === 'billing' && canCooDecide && <BillingApprovalPreview timelogIds={frozen.map(t => t.supabaseId!)}
                 onApprove={quote => finishReview(() => session.transition('approve', { billingQuoteId: quote.id }))} retryApproval={() => finishReview(session.retry)}
                 onCancel={closeStep} onStale={requestReload} />}
@@ -204,9 +217,8 @@ function SharedManagerEvidenceDialog({ data, role, session, editorSessionKey, ac
         </> : editingRound ? <>
           <ManagerCorrectionShell role={role} event={reviewEvent || correctionEvent} contractor={data.contractor} timelog={singleChange ?? correctionReport}
             reviewScope={reviewingChanges && changedReports.length > 1 ? { label: 'Společná evidence', reports: changedReports } : undefined}
-            reviewing={reviewingChanges} page={managerPage} busy={actionBusy || state.busy}
+            reviewing={reviewingChanges} revised={disputed} page={managerPage} busy={actionBusy || state.busy}
             primaryDisabled={locked || confirmClose || !state.dirty || (reviewingChanges && !annotationsReady)}
-            primaryLabel={reviewingChanges ? 'Odeslat úpravy crew k potvrzení' : 'Zkontrolovat úpravy'}
             onBack={requestClose} onPrimary={() => {
               if (reviewingChanges) {
                 void run(() => finishReview(() => session.transition('correct', { note: reason, affectedEventId })));
@@ -232,7 +244,6 @@ function SharedManagerEvidenceDialog({ data, role, session, editorSessionKey, ac
               </select>
             </label>}
             <section aria-label={correctionEvent.name} hidden={reviewingChanges}>
-              <TimelogCorrectionNotice report={correctionReport} />
               <TimelogEvidenceSection timelog={correctionReport} originalReport={session.originalReport(correctionReport)}
                 event={correctionEvent} contractor={data.contractor} role={role} actorProfileId={actorProfileId}
                 editorSessionKey={editorSessionKey} busy={locked || confirmClose || !session.isEditable(correctionReport)} showReviewNoteEditor={false}
@@ -244,10 +255,11 @@ function SharedManagerEvidenceDialog({ data, role, session, editorSessionKey, ac
             {reviewingChanges && <>
               {changedReports.map(report => <section key={report.supabaseId}>
                 {frozen.length > 1 && <h3 className="font-semibold">{correctionEvents.find(event => event.supabaseId === report.eventSupabaseId)?.name}</h3>}
-                <CorrectionPreview before={session.originalReport(report)} after={report} />
+                <CorrectionPreview before={session.originalReport(report)} after={report} event={correctionEvents.find(event => event.supabaseId === report.eventSupabaseId)}
+                  rate={data.contractor.hasKnownRate === false ? undefined : data.contractor.rate} />
               </section>)}
             </>}
-            {(reviewingChanges || managerPage === 'costs') && reasonFields}
+            {reviewingChanges && <>{reasonFields}<p className="correction-next">Po potvrzení Crew se výkaz vrátí {role === 'coo' ? 'ke schválení COO' : 'ke kontrole CH'}.</p></>}
             {feedback}
           </ManagerCorrectionShell>
           <Dialog.Root open={confirmClose} onOpenChange={setConfirmClose}>

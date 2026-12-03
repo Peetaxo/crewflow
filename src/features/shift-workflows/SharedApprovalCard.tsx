@@ -44,7 +44,7 @@ export function SharedApprovalCard({ group, contractors, events, canAct, onOpen,
   const detail = <TimelogSummaryCard label={`Společný výkaz ${contractor?.name ?? ''}`}
     person={showPerson ? { name: contractor?.name ?? 'Člen crew', initials: contractor?.ii, onOpen: open } : undefined}
     metadata={partCount > 1 ? `Společný výkaz · ${partCount} ${partCount < 5 ? 'části' : 'částí'}` : undefined}
-    status={<StatusBadge status={group.round.status} />} hours={hours} amount={amount}
+    status={<StatusBadge status={group.round.status} isCrewOwner={!showPerson} />} hours={hours} amount={amount}
     entries={parts.map(({ timelog, event, hours: partHours, meals, amount: partAmount }) => ({
       id: timelog.supabaseId ?? String(timelog.id), name: event?.name ?? 'Nedostupná směna', job: event?.job,
       period: timelogPeriod(timelog), client: event?.client,

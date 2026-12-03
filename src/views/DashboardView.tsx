@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { ChevronRight, UserPlus } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { endOfMonth, format, startOfMonth } from 'date-fns';
@@ -19,11 +19,13 @@ import { useEventsQuery } from '../features/events/queries/useEventsQuery';
 import { useTimelogsQuery } from '../features/timelogs/queries/useTimelogsQuery';
 import { useReceiptsQuery } from '../features/receipts/queries/useReceiptsQuery';
 import { useInvoicesQuery } from '../features/invoices/queries/useInvoicesQuery';
-import { getTimelogReviewKey } from '../features/timelogs/services/timelog-approval-state';
+import { getActiveTimelogApproval, getTimelogReviewKey } from '../features/timelogs/services/timelog-approval-state';
+import { useTimelogApprovalActions } from '../features/timelogs/hooks/useTimelogApprovalActions';
 import DashboardApprovalRow from './DashboardApprovalRow';
 import DashboardPriorities from './DashboardPriorities';
 import { NotificationBell } from '../features/notifications/NotificationCenter';
 import { canReviewEventReport } from '../features/timelogs/services/timelog-permissions';
+import { localShiftWorkflowId } from '../features/shift-workflows/shift-workflows.local';
 import { splitEventRounds } from '../features/shift-workflows/approval-inbox';
 
 type PendingCrewApplicationViewModel = {
@@ -107,10 +109,13 @@ const DashboardView = () => {
     return result;
   }, [events]);
   const findTimelogEvent = useCallback((report: Timelog) => eventsById.get(report.eventSupabaseId ?? String(report.eid)), [eventsById]);
+  const sharedApprovals = useSharedApprovals(timelogsQuery.data ?? [], events, contractors);
+  const approvalProfileId = sharedApprovals.scope?.source === 'local' && currentProfileId
+    ? localShiftWorkflowId('profile', currentProfileId) : currentProfileId;
   const reportsInScope = useMemo(() => {
     const reports = timelogsQuery.data ?? [];
-    return role === 'coo' ? reports.filter(report => canReviewEventReport(report, findTimelogEvent(report), currentProfileId)) : reports;
-  }, [timelogsQuery.data, role, findTimelogEvent, currentProfileId]);
+    return role === 'coo' ? reports.filter(report => canReviewEventReport(report, findTimelogEvent(report), currentProfileId, true, approvalProfileId)) : reports;
+  }, [timelogsQuery.data, role, findTimelogEvent, currentProfileId, approvalProfileId]);
   const timelogs = useMemo(() => {
     const safeTimelogs = reportsInScope;
     const query = searchQuery.trim().toLowerCase();
@@ -175,7 +180,6 @@ const DashboardView = () => {
   const roleLabel = role === 'crewhead' ? 'Pohled CrewHead' : 'Pohled COO';
   const reviewLabel = role === 'crewhead' ? 'Ke kontrole (CH)' : 'Ke schvaleni (COO)';
 
-  const sharedApprovals = useSharedApprovals(timelogsQuery.data ?? [], events, contractors);
   const inbox = sharedApprovals.inboxFor(role === 'crew' ? [] : timelogs);
   const pendingForMe = searchQuery.trim() && role !== 'crew'
     ? sharedApprovals.inboxFor(reportsInScope).count
@@ -183,14 +187,44 @@ const DashboardView = () => {
   const emptyApprovalMessage = searchQuery.trim()
     ? 'Žádné výkazy neodpovídají hledání.'
     : 'Žádné výkazy teď nečekají na tebe.';
-  const approvalRows = inbox.legacy.slice(0, isMobile ? 3 : 4).map((timelog) => {
+  const reviewScope = JSON.stringify([sharedApprovals.identityKey, currentProfileId, role]);
+  const [review, setReview] = useState<{ report: Timelog; key: string; scope: string } | null>(null);
+  const reviewActions = useTimelogApprovalActions({
+    currentProfileId, timelogs: review ? [review.report] : [],
+    identityKey: JSON.stringify([reviewScope, review?.key]),
+    reviewSelection: ids => {
+      const shared = sharedApprovals.reviewSelection(ids);
+      if (shared) setReview(null);
+      return shared;
+    },
+    onSuccess: (reports, action) => {
+      setReview(null);
+      if (action !== 'ch' && action !== 'coo') return;
+      const updated = reports?.find(report => review?.report.supabaseId
+        ? report.supabaseId === review.report.supabaseId : report.id === review?.report.id);
+      if (updated) setEditingTimelog(updated);
+    },
+  });
+  const visibleApprovals = inbox.legacy.slice(0, isMobile ? 3 : 4);
+  const reviewIsCurrent = Boolean(review && review.scope === reviewScope
+    && visibleApprovals.some(report => getTimelogReviewKey(report) === review.key));
+  useLayoutEffect(() => {
+    // Successful writes can remove the queue row before the service returns its committed report.
+    if (review && !reviewIsCurrent && (!reviewActions.isPending || review.scope !== reviewScope)) setReview(null);
+  }, [review, reviewIsCurrent, reviewActions.isPending, reviewScope]);
+  const approvalRows = visibleApprovals.map(timelog => {
     const contractor = findContractor(timelog.contractorProfileId);
     const event = findTimelogEvent(timelog);
     if (!contractor || !event) return null;
+    const key = getTimelogReviewKey(timelog);
+    const assignedProfile = getActiveTimelogApproval(timelog)?.approverProfileId;
     return <DashboardApprovalRow
-      key={JSON.stringify([sharedApprovals.identityKey, role, currentProfileId, getTimelogReviewKey(timelog)])}
+      key={JSON.stringify([reviewScope, key])}
       timelog={timelog} contractor={contractor} event={event} isMobile={isMobile}
-      currentProfileId={currentProfileId} reviewSelection={sharedApprovals.reviewSelection}
+      canReadCrewNote={Boolean(assignedProfile && (assignedProfile === currentProfileId || assignedProfile === approvalProfileId))}
+      reviewed={reviewIsCurrent && review?.key === key ? review.report : null}
+      onReview={report => setReview(report ? { report, key: getTimelogReviewKey(report), scope: reviewScope } : null)}
+      actions={reviewActions} currentProfileId={currentProfileId} reviewSelection={sharedApprovals.reviewSelection}
     />;
   });
   const pendingInvoices = filteredInvoices.filter((invoice) => invoice.status === 'sent').length;
@@ -347,6 +381,7 @@ const DashboardView = () => {
           }} openApprovals={openApprovals}>
           {sharedApprovals.cards(timelogs, inbox.rounds)}
           {approvalRows}
+          {reviewActions.dialog}
         </DashboardPriorities>
 
         {pendingCrewApplications.length > 0 && (
@@ -493,6 +528,7 @@ const DashboardView = () => {
           <div className="space-y-1">
             {sharedApprovals.cards(timelogs, inbox.rounds)}
             {approvalRows}
+            {reviewActions.dialog}
 
             {timelogsQuery.data && sharedApprovals.ready !== false && inbox.count === 0 && (
               <div className="nodu-dashboard-empty">{emptyApprovalMessage}</div>

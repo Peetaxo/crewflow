@@ -2270,7 +2270,7 @@ describe('targeted timelog approval action routing', () => {
       .rejects.toThrow(/Výběr výkazů se změnil/);
     expect(harness.getSnapshot().timelogs[0].status).toBe('pending_ch');
     await harness.service.updateTimelogStatuses([current.id], 'rej', { expectedReviewKeys: [getTimelogReviewKey(current)] });
-    expect(harness.getSnapshot().timelogs[0].status).toBe('rejected');
+    expect(harness.getSnapshot().timelogs[0]).toMatchObject({ status: 'rejected', returnedByRole: 'crewhead' });
   });
 
   it('never publishes a retired actor response or starts recovery after an in-flight RPC', async () => {
@@ -2614,6 +2614,7 @@ describe('targeted timelog approval action routing', () => {
     });
     expect(returned).toMatchObject({
       status: 'rejected',
+      returnedByRole: 'coo',
       reviewNote: 'Opravte pauzu.',
       approvals: [expect.objectContaining({
         status: 'returned',

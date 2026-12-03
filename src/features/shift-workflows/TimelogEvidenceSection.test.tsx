@@ -71,10 +71,9 @@ describe('TimelogEvidenceSection', () => {
   it('keeps CH review notes separate and emits corrections without a persistence operation', () => {
     const changed = vi.fn();
     render(<Controlled role="crewhead" initial={{ ...report(), status: 'pending_ch' }} onChange={changed} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Jídlo a poznámky ke dni' }));
     fireEvent.change(screen.getByLabelText('Poznámka pro Crew'), { target: { value: 'Please check' } });
     expect(changed).toHaveBeenLastCalledWith({ ...report(), status: 'pending_ch', reviewNote: 'Please check' });
-    expect(screen.getByLabelText('Poznámka Crew')).toHaveTextContent('Crew 1');
+    expect(screen.getByLabelText('Poznámka Crew k celému výkazu')).toHaveTextContent('Crew 1');
   });
 
   it('preserves the original shift note while using the round’s shared correction reason', () => {
@@ -84,8 +83,7 @@ describe('TimelogEvidenceSection', () => {
     expect(screen.queryByLabelText('Poznámka pro Crew')).toBeNull();
     expect(screen.queryByLabelText('Poznámka k záznamu')).toBeNull();
     expect(changed).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Jídlo a poznámky ke dni' }));
-    expect(screen.getByLabelText('Poznámka Crew')).toHaveTextContent('Crew 1');
+    expect(screen.getByLabelText('Poznámka Crew k celému výkazu')).toHaveTextContent('Crew 1');
   });
 
   it.each(['coo', 'crew'] as const)('keeps read-only %s values uneditable', (role) => {

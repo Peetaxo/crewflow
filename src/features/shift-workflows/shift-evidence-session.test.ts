@@ -28,6 +28,25 @@ const setup = (ctx = context(), role: 'crew' | 'crewhead' | 'coo' = 'crew') => {
 };
 
 describe('shared evidence editor session', () => {
+  it.each([['pending_ch', 'crewhead'], ['pending_coo', 'coo']] as const)('retains the return stage after a confirmed %s receipt', async (status, role) => {
+    const ctx = context();
+    ctx.timelogs = [ctx.timelogs[0]];
+    ctx.eventIds = [ctx.anchorEventId];
+    const report = ctx.timelogs[0];
+    report.status = status;
+    ctx.activeRound = { id: id(40), workflowId: ctx.workflowId, contractorProfileId: ctx.contractorProfileId, status,
+      timelogIds: [report.supabaseId!], eventIds: [report.eventSupabaseId!], note: '', updatedAt: time };
+    const { session, write } = setup(ctx, role);
+    write.mockResolvedValueOnce({ requestId: id(50), workflowId: ctx.workflowId,
+      round: { ...ctx.activeRound, status: 'rejected', updatedAt: next }, timelogs: [{
+        id: report.supabaseId!, event_id: report.eventSupabaseId!, contractor_id: ctx.contractorProfileId, status: 'rejected',
+        updated_at: next, km: 0, note: '', review_note: 'Opravte čas', crew_confirmation_snapshot: null,
+        days: [], approval: null, submitted_at: time, approved_at: null,
+      }] });
+    await session.transition('return', { note: 'Opravte čas', affectedEventId: report.eventSupabaseId });
+    expect(session.getSnapshot().context.timelogs[0]).toMatchObject({ status: 'rejected', returnedByRole: role, reviewNote: 'Opravte čas' });
+  });
+
   it.each([false, true])('unlocks later drafts after confirming a round (retry=%s)', async (retry) => {
     const ctx = context(); ctx.timelogs[0].status = 'pending_crew_confirmation';
     ctx.activeRound = { id: id(40), workflowId: id(10), contractorProfileId: id(3), status: 'pending_crew_confirmation',

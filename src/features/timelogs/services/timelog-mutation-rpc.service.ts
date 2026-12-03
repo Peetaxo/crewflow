@@ -177,7 +177,9 @@ export const transitionTimelogStatusesAtomicRpc = async ({
   targets,
   expectedStatus,
   nextStatus,
+  returnReason,
 }: {
+  returnReason?: string;
   targets: TimelogStatusMutationTarget[];
   expectedStatus: TimelogStatus;
   nextStatus: TimelogStatus;
@@ -188,7 +190,10 @@ export const transitionTimelogStatusesAtomicRpc = async ({
       id,
       expected_updated_at: expectedUpdatedAt,
     }));
-  const result = await assertClient().rpc('transition_timelog_statuses_atomic', {
+  const client = assertClient();
+  const result = expectedStatus === 'pending_ch' && nextStatus === 'rejected' && returnReason
+    ? await client.rpc('return_ch_timelogs_atomic', { p_targets: sortedTargets, p_reason: returnReason })
+    : await client.rpc('transition_timelog_statuses_atomic', {
     p_targets: sortedTargets,
     p_expected_status: expectedStatus,
     p_next_status: nextStatus,

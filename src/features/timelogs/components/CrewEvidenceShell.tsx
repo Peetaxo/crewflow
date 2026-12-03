@@ -1,3 +1,4 @@
+import './crew-evidence.css';
 import type { ReactNode } from 'react';
 import { ArrowRight, Send } from 'lucide-react';
 import type { Event, Timelog } from '../../../types';
@@ -26,7 +27,7 @@ interface Props {
 export function CrewEvidenceShell({ event, reports, scopeLabel, page, reviewing, backLabel, onBack, onPrimary,
   primaryLabel, primaryDisabled, busy, secondaryActions, status, children }: Props) {
   const title = reviewing ? 'Souhrn výkazu'
-    : { editor: 'Evidence hodin', days: 'Vybrat den', costs: 'Podklady výkazu' }[page];
+    : { editor: 'Evidence hodin', days: 'Vybrat den' }[page];
   const entries = reports.flatMap(report => report.days);
   const dates = [...new Set(entries.map(entry => entry.d).filter(Boolean))].sort();
   const period = reviewing ? approvalPeriod(dates[0] ?? event.startDate, dates.at(-1) ?? event.endDate, true)

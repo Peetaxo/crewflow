@@ -1,20 +1,22 @@
 import { useRef, useState, type ComponentProps, type ReactNode, type Ref, type MouseEventHandler } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Check, ChevronLeft, Pencil, Undo2 } from 'lucide-react';
+import { ChevronLeft, CircleCheck } from 'lucide-react';
 import { ROLE_SHORT_LABELS } from '../../../constants';
 import { useApprovalBackSwipe } from '../../../hooks/useApprovalBackSwipe';
 import type { Event, Role, Timelog } from '../../../types';
 import { canSeeTimelogNote } from '../services/timelog-permissions';
+import { usesBasicReview } from './timelog-summary-format';
 import { ManagerReportSummary, ReviewPersonCard } from './ManagerReportSummary';
-import { TimelogCorrectionNotice } from './TimelogCorrectionNotice';
+import { DisputedReportHeading, TimelogCorrectionNotice } from './TimelogCorrectionNotice';
+import { ReportChangeHistory } from './ReportChangeHistory';
 import './timelog-review.css';
 
 type ReviewHeading = { person: string; event: Event; role?: Role };
 
-export function ReviewNav({ titleRef, role, busy, onBack }: { titleRef?: Ref<HTMLHeadingElement>; role?: Role; busy?: boolean; onBack: () => void }) {
+export function ReviewNav({ titleRef, title = 'Detail výkazu', role, busy, onBack }: { titleRef?: Ref<HTMLHeadingElement>; title?: string; role?: Role; busy?: boolean; onBack: () => void }) {
   return <header className="report-nav"><div>
-    <button data-approval-back type="button" aria-label="Zavřít kontrolu výkazu" disabled={busy} onClick={onBack}><ChevronLeft size={20} /></button>
-    <Dialog.Title ref={titleRef} tabIndex={-1} aria-label="Kontrola výkazu">Detail výkazu</Dialog.Title>
+    <button data-approval-back type="button" aria-label={title === 'Detail výkazu' ? 'Zavřít kontrolu výkazu' : 'Zavřít souhrn výkazu'} disabled={busy} onClick={onBack}><ChevronLeft size={20} /></button>
+    <Dialog.Title ref={titleRef} tabIndex={-1} aria-label={title === 'Detail výkazu' ? 'Kontrola výkazu' : undefined}>{title}</Dialog.Title>
     {role && <span>{ROLE_SHORT_LABELS[role]}</span>}
   </div></header>;
 }
@@ -53,32 +55,49 @@ export function PersonReviewTrigger({ person, event, role, busy, openRound, rend
   </Dialog.Root>;
 }
 
-type ReviewAction = { label: string; run: MouseEventHandler<HTMLButtonElement>; disabled?: boolean };
+type ReviewAction = { label: string; run: MouseEventHandler<HTMLButtonElement>; disabled?: boolean; opensEditor?: boolean };
 
 export function ReviewActions({ approve, edit, sendBack }: { approve?: ReviewAction; edit?: ReviewAction; sendBack?: ReviewAction }) {
   if (!(approve || edit || sendBack)) return null;
   return <footer className="report-actions"><div>
-    {approve && <button type="button" className="report-approve" disabled={approve.disabled} onClick={approve.run}><Check size={15} />{approve.label}</button>}
+    {approve && <button type="button" className="report-approve" data-report-edit={approve.opensEditor || undefined} disabled={approve.disabled} onClick={approve.run}>{approve.label}</button>}
     {(edit || sendBack) && <div className="report-secondary">
-      {edit && <button type="button" data-report-edit disabled={edit.disabled} onClick={edit.run}><Pencil size={15} />{edit.label}</button>}
-      {sendBack && <button type="button" disabled={sendBack.disabled} onClick={sendBack.run}><Undo2 size={15} />{sendBack.label}</button>}
+      {edit && <button type="button" data-report-edit disabled={edit.disabled} onClick={edit.run}>{edit.label}</button>}
+      {sendBack && <button type="button" disabled={sendBack.disabled} onClick={sendBack.run}>{sendBack.label}</button>}
     </div>}
   </div></footer>;
 }
 
-export function TimelogReviewDetails({ person, report, event, rate, role, busy, canReadCrewNote, onEdit, onApprove, onReturn, children }: {
-  person: string; report: Timelog; event: Event; rate?: number; role: Role; busy: boolean; canReadCrewNote?: boolean;
-  onEdit?: () => void; onApprove?: () => void; onReturn?: () => void; children?: ReactNode;
+export function ManagerReviewReport({ report, event, rate, showNote, role }: {
+  role: Role; report: Timelog; event: Event; rate?: number; showNote: boolean;
 }) {
+  if (report.crewDisputedAt) return <TimelogCorrectionNotice report={report} event={event} rate={rate} showNote={showNote} />;
+  const classic = usesBasicReview(report, event);
   return <>
-    <div className="report-scroll"><div className="report-body">
-      <ReviewPersonCard person={person} scope={event.name} reports={[report]} status={report.status} actionable={Boolean(onApprove || onReturn)} />
-      <TimelogCorrectionNotice report={report} />
-      <ManagerReportSummary report={report} event={event} rate={rate} showNote={canSeeTimelogNote(role) || Boolean(canReadCrewNote)} />
+    {role === 'crewhead' && report.crewConfirmationSnapshot?.confirmedAt && report.status === 'pending_ch' && <p className="report-success">
+      <CircleCheck size={17} aria-hidden="true" />Potvrzeno Crew po úpravě</p>}
+    <ManagerReportSummary report={report} event={event} rate={rate} showNote={showNote} showMileage={classic} />
+    {!classic && <ReportChangeHistory report={report} showNote={showNote} />}
+  </>;
+}
+
+export function TimelogReviewDetails({ person, report, event, rate, role, busy, canReadCrewNote, onEdit, onApprove, onReturn, onClose, children }: {
+  person: string; report: Timelog; event: Event; rate?: number; role: Role; busy: boolean; canReadCrewNote?: boolean;
+  onEdit?: () => void; onApprove?: () => void; onReturn?: () => void; onClose?: () => void; children?: ReactNode;
+}) {
+  const disputed = Boolean(report.crewDisputedAt);
+  const edit = onEdit && { label: 'Upravit výkaz', run: onEdit, disabled: busy, opensEditor: true };
+  const approve = onApprove && { label: role === 'crewhead' ? 'Schválit a poslat COO' : 'Schválit výkaz', run: onApprove, disabled: busy };
+  const back = onClose && !edit && !approve && !onReturn ? { label: 'Zpět na výkazy', run: onClose, disabled: busy } : undefined;
+  return <>
+    <div className="report-scroll"><div className={disputed ? 'report-body report-review-body report-disputed-body' : 'report-body report-review-body'}>
+      {disputed
+        ? <DisputedReportHeading person={person} reports={[report]} scope={[event.job !== event.name && event.job, event.name].filter(Boolean).join(' · ')} />
+        : <ReviewPersonCard person={person} scope={event.name} reports={[report]} status={report.status} showCounts={usesBasicReview(report, event)} />}
+      <div><ManagerReviewReport role={role} report={report} event={event} rate={rate} showNote={canSeeTimelogNote(role) || Boolean(canReadCrewNote)} /></div>
       {children}
     </div></div>
-    <ReviewActions approve={onApprove && { label: role === 'crewhead' ? 'Schválit a poslat COO' : 'Schválit výkaz', run: onApprove, disabled: busy }}
-      edit={onEdit && { label: 'Upravit výkaz', run: onEdit, disabled: busy }}
-      sendBack={onReturn && { label: 'Vrátit k opravě', run: onReturn, disabled: busy }} />
+    <ReviewActions approve={back ?? (disputed ? edit : approve)}
+      edit={disputed ? undefined : edit} sendBack={onReturn && { label: 'Vrátit k opravě', run: onReturn, disabled: busy }} />
   </>;
 }

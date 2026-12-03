@@ -73,13 +73,13 @@ describe('ManagerReportFields', () => {
     const changed = renderFields();
     fireEvent.click(screen.getByRole('button', { name: 'Další den' }));
     fireEvent.change(within(screen.getByRole('group', { name: 'Úsek 2' })).getByLabelText('Do'), { target: { value: '23:00' } });
-    fireEvent.click(screen.getByRole('button', { name: /Cestovné za celý výkaz/ }));
     expect(screen.getByText('20:00–22:30 · Návrat na demontáž.')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Jídlo v úseku 1'), { target: { value: 'obed,vecere' } });
     fireEvent.change(screen.getByLabelText('Cestovné celkem (km)'), { target: { value: '50' } });
     fireEvent.change(screen.getByLabelText('Poznámka pro Crew'), { target: { value: 'Podle předávky.' } });
     expect(changed.mock.lastCall?.[0]).toMatchObject({ km: 50, note: original.note, reviewNote: 'Podle předávky.',
       days: [original.days[0], { ...original.days[1], meal: 'obed', meals: ['obed', 'vecere'] }, { ...original.days[2], t: '23:00' }] });
-    expect(screen.getByText(/5,60 Kč = 280/)).toBeInTheDocument();
+    expect(screen.getByText(/5,60 Kč\/km/)).toBeVisible();
+    expect(screen.getByText(/280.*Kč/)).toBeVisible();
   });
 });

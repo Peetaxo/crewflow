@@ -73,7 +73,7 @@ export function NewCrewEvidenceDialog({ opened, event, contractor, date, onClose
   };
 
   return <Dialog.Root open onOpenChange={open => { if (!open) back(); }}><Dialog.Portal>
-    <Dialog.Content data-approval-report className="report-screen" ref={swipe} aria-describedby={undefined}
+    <Dialog.Content data-approval-report className="report-screen crew-evidence-screen" ref={swipe} aria-describedby={undefined}
       onOpenAutoFocus={event => event.preventDefault()} onEscapeKeyDown={event => { event.preventDefault(); back(); }}>
       <CrewEvidenceShell event={event} reports={[draft]} page={page} reviewing={false} onBack={back} busy={busy}
         onPrimary={() => { void save(true); }} secondaryActions={

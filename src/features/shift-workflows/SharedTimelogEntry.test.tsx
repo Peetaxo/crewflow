@@ -66,9 +66,11 @@ describe('global shared evidence entry', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Zkontrolovat výkaz' }));
     expect(await screen.findByRole('dialog', { name: 'Souhrn výkazu' })).toBeVisible();
     expect(mocks.write).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Cestovné celkem (km)'), { target: { value: '12' } });
+    fireEvent.change(screen.getByLabelText('Poznámka k celému výkazu'), { target: { value: 'Cesta dodávkou' } });
     fireEvent.click(screen.getByRole('button', { name: 'Odeslat ke schválení' }));
     await waitFor(() => expect(mocks.write).toHaveBeenCalledWith(mocks.scope, expect.objectContaining({
-      kind: 'submit', timelogs: [expect.objectContaining({ id: report.supabaseId })],
+      kind: 'submit', timelogs: [expect.objectContaining({ id: report.supabaseId, km: 12, note: 'Cesta dodávkou' })],
     }), expect.any(Function), undefined));
     expect(mocks.create).toHaveBeenCalledTimes(1);
   });

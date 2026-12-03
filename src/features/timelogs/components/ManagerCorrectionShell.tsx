@@ -12,6 +12,7 @@ type ManagerCorrectionShellProps = {
   timelog: Timelog;
   page?: ManagerReportPage;
   reviewing?: boolean;
+  revised?: boolean;
   reviewScope?: { label: string; reports: Timelog[] };
   titleId?: string;
   onBack: () => void;
@@ -24,7 +25,7 @@ type ManagerCorrectionShellProps = {
 };
 
 export function ManagerCorrectionShell({
-  role, event, contractor, timelog, page = 'editor', reviewing = false, reviewScope,
+  role, event, contractor, timelog, page = 'editor', reviewing = false, revised = false, reviewScope,
   titleId, onBack, onPrimary, primaryLabel, busy, primaryDisabled, beforeFields, children,
 }: ManagerCorrectionShellProps) {
   const stage = reviewing ? 'review' : page;
@@ -43,9 +44,9 @@ export function ManagerCorrectionShell({
       <PrimaryIcon size={15} aria-hidden="true" />
       {primaryLabel ?? (reviewing ? 'Odeslat k potvrzení Crew' : 'Zkontrolovat úpravy')}
     </button>}>
-    {(stage === 'editor' || stage === 'review') && <header className="correction-person">
+    {(stage === 'editor' || stage === 'review') && <header className="correction-person correction-heading">
       <p className="correction-event">{eventLabel}</p>
-      <h3>{reviewing ? 'Změna výkazu' : contractor.name}</h3>
+      <h3>{reviewing ? revised ? 'Úpravy po nesouhlasu' : 'Změna výkazu' : contractor.name}</h3>
       <p>{reviewing ? contractor.name + ' · ' + range : range + ' · ' + count + ' ' + dayUnit}</p>
     </header>}
     {beforeFields}

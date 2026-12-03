@@ -17,12 +17,13 @@ vi.mock('../features/shift-workflows/useSharedApprovals', () => ({ useSharedAppr
   },
 }) }));
 import DashboardView from './DashboardView';
+import MobileTimelogEditModal from '../components/modals/MobileTimelogEditModal';
 vi.mock('../features/notifications/NotificationCenter', () => ({ NotificationBell: () => <button>Upozornění</button> }));
 import { getApprovalInbox } from '../features/shift-workflows/approval-inbox';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EventApplication, Role, Timelog, TimelogApproval } from '../types';
 
@@ -37,6 +38,7 @@ const mockAppContext = {
   setEventsFilter: vi.fn(),
   setApprovalEventId: vi.fn(),
   setEventListDate: vi.fn(),
+  editingTimelog: null as Timelog | null,
   setEditingTimelog: vi.fn(),
 };
 
@@ -110,6 +112,7 @@ const mockInvoices = [
 ];
 
 const mockDependencies = {
+  events: mockEvents,
   contractors: [
     {
       id: 1,
@@ -179,6 +182,7 @@ describe('DashboardView', () => {
     updateTimelogStatuses.mockResolvedValue([]);
     backend.source = 'local';
     mockAppContext.role = 'crewhead';
+    mockAppContext.editingTimelog = null;
     mockAppContext.searchQuery = '';
     mobileMockState.isMobile = false;
     eventApplicationMockState.applications = [];
@@ -338,12 +342,12 @@ describe('DashboardView', () => {
 
   const reviewCases = ['crewhead', 'coo'].flatMap(role => [false, true].map(mobile => ({ role, mobile })));
 
-  const openSecondReport = async (role: string, mobile: boolean) => {
+  const openSecondReport = async (role: string, mobile: boolean, targeted = true) => {
     mockAppContext.role = role;
     mobileMockState.isMobile = mobile;
     const status = role === 'crewhead' ? 'pending_ch' : 'pending_coo';
     const identity = { supabaseId: '20000000-0000-4000-8000-000000000002', updatedAt: '2026-01-11T08:00:00Z' };
-    const approvals = [{ status: 'pending' as const, supersededAt: null, approverProfileId: 'profile-current' }];
+    const approvals = targeted ? [{ status: 'pending' as const, supersededAt: null, approverProfileId: 'profile-current' }] : [];
     mockTimelogsState.timelogs = [
       { ...defaultMockTimelogs[0], status, approvals },
       { ...defaultMockTimelogs[0], ...identity, id: 2, eid: 102, status, approvals, days: [{ d: '2026-01-10', f: '09:00', t: '13:00' }] },
@@ -364,7 +368,7 @@ describe('DashboardView', () => {
     expect(review.queryByText('08:00–16:00')).not.toBeInTheDocument();
     expect(review.queryByRole('textbox')).not.toBeInTheDocument();
     if (role === 'coo') {
-      expect(review.queryByText('Kontrola kabeláže')).not.toBeInTheDocument();
+      expect(review.getByText('Kontrola kabeláže')).toBeVisible();
       expect(review.queryByRole('button', { name: 'Upravit výkaz' })).not.toBeInTheDocument();
     }
     fireEvent.click(review.getByRole('button', { name: role === 'crewhead' ? 'Schválit a poslat COO' : 'Schválit výkaz' }));
@@ -376,14 +380,22 @@ describe('DashboardView', () => {
   it.each(reviewCases)('returns only the reviewed report as $role (mobile=$mobile)', async ({ role, mobile }) => {
     const { review } = await openSecondReport(role, mobile);
     fireEvent.click(review.getByRole('button', { name: 'Vrátit k opravě' }));
-    if (role === 'coo') {
-      expect(updateTimelogStatuses).not.toHaveBeenCalled();
-      const confirm = within(screen.getByRole('dialog', { name: 'Vrátit výkaz k opravě' }));
-      fireEvent.change(confirm.getByLabelText('Důvod vrácení'), { target: { value: 'Opravte počet hodin' } });
-      fireEvent.click(confirm.getByRole('button', { name: 'Vrátit výkaz' }));
-    }
+    expect(updateTimelogStatuses).not.toHaveBeenCalled();
+    const confirm = within(screen.getByRole('dialog', { name: 'Vrátit výkaz k opravě' }));
+    fireEvent.click(confirm.getByRole('button', { name: 'Vrátit výkaz' }));
+    expect(confirm.getByRole('alert')).toHaveTextContent('důvod vrácení');
+    expect(updateTimelogStatuses).not.toHaveBeenCalled();
+    fireEvent.change(confirm.getByLabelText('Důvod vrácení'), { target: { value: 'Opravte počet hodin' } });
+    fireEvent.click(confirm.getByRole('button', { name: 'Vrátit výkaz' }));
     await waitFor(() => expect(updateTimelogStatuses).toHaveBeenCalledExactlyOnceWith([2], 'rej',
-      expect.objectContaining(role === 'coo' ? { note: 'Opravte počet hodin' } : { currentProfileId: 'profile-current' })));
+      expect.objectContaining({ note: 'Opravte počet hodin', currentProfileId: 'profile-current' })));
+    expect(mockAppContext.setEditingTimelog).not.toHaveBeenCalled();
+  });
+
+  it('keeps Crew notes private on a legacy COO review without a targeted assignment', async () => {
+    const { review } = await openSecondReport('coo', false, false);
+    expect(review.getByText('09:00–13:00')).toBeVisible();
+    expect(review.queryByText('Kontrola kabeláže')).toBeNull();
   });
 
   it('requests the selected report’s billing preview before a remote COO decision', async () => {
@@ -409,6 +421,42 @@ describe('DashboardView', () => {
     expect(mockAppContext.setEditingTimelog).toHaveBeenCalledExactlyOnceWith(mockTimelogsState.timelogs[1]);
     expect(screen.getByRole('dialog', { name: 'Kontrola výkazu' })).toBeInTheDocument();
     expect(updateTimelogStatuses).not.toHaveBeenCalled();
+  });
+
+  it('opens the committed CH handoff after a refresh removes the reviewed queue row', async () => {
+    const { review, rerender } = await openSecondReport('crewhead', true);
+    const committed = { ...mockTimelogsState.timelogs[1], status: 'pending_coo', updatedAt: '2026-01-11T09:00:00Z' };
+    let finish!: () => void;
+    updateTimelogStatuses.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve([committed]); }));
+    fireEvent.click(review.getByRole('button', { name: 'Schválit a poslat COO' }));
+    mockTimelogsState.timelogs = [mockTimelogsState.timelogs[0], committed];
+    rerender(<DashboardView />);
+    expect(mockAppContext.setEditingTimelog).not.toHaveBeenCalled();
+    await act(async () => { finish(); });
+    expect(mockAppContext.setEditingTimelog).toHaveBeenCalledExactlyOnceWith(committed);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    mockAppContext.editingTimelog = mockAppContext.setEditingTimelog.mock.calls[0][0];
+    rerender(<><DashboardView /><MobileTimelogEditModal /></>);
+    const receipt = screen.getByRole('dialog', { name: 'Kontrola výkazu' });
+    expect(receipt.querySelector('[data-status="pending_coo"]')).toBeVisible();
+    expect(within(receipt).getByText('09:00–13:00')).toBeVisible();
+    expect(within(receipt).queryByRole('button', { name: 'Schválit a poslat COO' })).toBeNull();
+    fireEvent.click(within(receipt).getByText('Zpět na výkazy', { selector: 'button' }));
+    expect(mockAppContext.setCurrentTab).toHaveBeenCalledWith('timelogs');
+  });
+
+  it('retires an in-flight handoff when the signed-in reviewer changes', async () => {
+    const { review, rerender } = await openSecondReport('crewhead', false);
+    const committed = { ...mockTimelogsState.timelogs[1], status: 'pending_coo', updatedAt: '2026-01-11T09:00:00Z' };
+    let finish!: () => void;
+    updateTimelogStatuses.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve([committed]); }));
+    fireEvent.click(review.getByRole('button', { name: 'Schválit a poslat COO' }));
+    authMockState.currentProfileId = 'another-reviewer';
+    rerender(<DashboardView />);
+    const request = updateTimelogStatuses.mock.calls[0][2];
+    expect(() => request.assertCurrent()).toThrow('Přístup k výkazu se změnil');
+    await act(async () => { finish(); });
+    expect(mockAppContext.setEditingTimelog).not.toHaveBeenCalled();
   });
 
   it('pins the report as displayed when the review opens, even before a cache change is rendered', async () => {

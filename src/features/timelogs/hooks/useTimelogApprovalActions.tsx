@@ -5,11 +5,10 @@ import { getActiveTimelogApproval, getTimelogReviewKey } from '../services/timel
 import type { TimelogApprovalResolutionTarget } from '../services/timelog-approval-rpc.service';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { Button } from '../../../components/ui/button';
+import { ReturnReportForm } from '../components/ReturnReportForm';
 import {
   Dialog,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '../../../components/ui/dialog';
@@ -24,7 +23,7 @@ import {
 interface UseTimelogApprovalActionsOptions {
   currentProfileId: string | null | undefined;
   timelogs: Timelog[];
-  onSuccess?: () => void;
+  onSuccess?: (reports: Timelog[], action: TimelogAction) => void;
   /** Opens the complete shared round and consumes the action before any write. */
   reviewSelection?: (ids: number[]) => boolean;
   identityKey?: string;
@@ -78,9 +77,9 @@ export const useTimelogApprovalActions = ({
     };
   }, []);
 
-  const finishSuccessfully = useCallback(() => {
+  const finishSuccessfully = useCallback((reports: Timelog[], action: TimelogAction) => {
     if (!mountedRef.current) return;
-    onSuccess?.();
+    onSuccess?.(reports, action);
   }, [onSuccess]);
 
   const runMutation = useCallback(async (
@@ -99,7 +98,7 @@ export const useTimelogApprovalActions = ({
     }
 
     try {
-      await updateTimelogStatuses(ids, action, {
+      const updated = await updateTimelogStatuses(ids, action, {
         assertCurrent: () => {
           if (!activation.active) throw new Error('Přístup k výkazu se změnil. Otevřete jej znovu.');
         },
@@ -113,7 +112,7 @@ export const useTimelogApprovalActions = ({
         setReturnRequest(null);
         setReturnNote('');
       }
-      finishSuccessfully();
+      finishSuccessfully(updated, action);
     } catch (error) {
       if (!mountedRef.current || !activation.active) return;
       const message = getMutationErrorMessage(error);
@@ -160,9 +159,7 @@ export const useTimelogApprovalActions = ({
       return;
     }
     const expectedReviewKeys = selected.map(report => getTimelogReviewKey(report!));
-    const requiresReturnNote = action === 'rej' && selected.some(report => report?.status === 'pending_coo');
-
-    if (requiresReturnNote || action === 'dispute') {
+    if (action === 'rej' || action === 'dispute') {
       setReturnRequest({ action: action === 'dispute' ? 'dispute' : 'rej', ids: [...ids], expectedReviewKeys });
       setReturnNote('');
       setDialogError('');
@@ -195,12 +192,12 @@ export const useTimelogApprovalActions = ({
     if (!activation.active || !quoteRequest || pendingRef.current) throw new Error('Přístup k výkazu se změnil.');
     pendingRef.current = true; setIsPending(true);
     try {
-      await updateTimelogStatuses(quoteRequest.ids, 'coo', {
+      const updated = await updateTimelogStatuses(quoteRequest.ids, 'coo', {
         ...(currentProfileId ? { currentProfileId } : {}),
         billingApproval: { quoteId: quote.id, targets: structuredClone(quoteRequest.targets) },
         assertCurrent: () => { if (!activation.active) throw new Error('Přístup k výkazu se změnil.'); },
       });
-      if (activation.active && mountedRef.current) { setQuoteRequest(null); finishSuccessfully(); }
+      if (activation.active && mountedRef.current) { setQuoteRequest(null); finishSuccessfully(updated, 'coo'); }
     } finally { pendingRef.current = false; if (activation.active && mountedRef.current) setIsPending(false); }
   }, [activation, currentProfileId, finishSuccessfully, quoteRequest]);
 
@@ -224,48 +221,14 @@ export const useTimelogApprovalActions = ({
       }}
     >
       <ApprovalStepDialogContent onBack={closeDialog} busy={isPending}
-        overlayClassName="z-[100]"
-        className="z-[101] max-w-md"
-        aria-busy={isPending || undefined}
-      >
-        <DialogHeader>
-          <DialogTitle>{dialogTitle}</DialogTitle>
-          <DialogDescription>
-            {disputing ? 'Schvalovatel uvidí tvůj důvod společně s původním výkazem a navrženými hodinami.' : 'Doplň, co je potřeba opravit v evidenci hodin.'}
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="space-y-2">
-          <label htmlFor="timelog-return-note" className="text-sm font-semibold text-[color:var(--nodu-text)]">
-            {disputing ? 'Důvod nesouhlasu' : 'Důvod vrácení'}
-          </label>
-          <textarea
-            id="timelog-return-note"
-            autoFocus
-            rows={4}
-            value={returnNote}
-            disabled={isPending}
-            onChange={(event) => {
-              setReturnNote(event.target.value);
-              if (dialogError) setDialogError('');
-            }}
-            className="w-full resize-y rounded-[16px] border border-[color:var(--nodu-border)] bg-[color:rgb(var(--nodu-surface-rgb)/0.94)] px-3 py-2 text-sm text-[color:var(--nodu-text)] outline-none transition focus:border-[color:var(--nodu-accent)] focus:ring-2 focus:ring-[color:var(--nodu-accent-soft)] disabled:cursor-wait disabled:opacity-70"
-          />
-          {dialogError && (
-            <p role="alert" className="text-sm font-medium text-[color:var(--nodu-error-text)]">
-              {dialogError}
-            </p>
-          )}
-        </div>
-
-        <DialogFooter>
-          <Button type="button" variant="outline" onClick={closeDialog} disabled={isPending}>
-            Zrušit
-          </Button>
-          <Button type="button" onClick={submitReturn} disabled={isPending}>
-            {isPending ? 'Vracím…' : confirmLabel}
-          </Button>
-        </DialogFooter>
+        overlayClassName="z-[100] report-return-overlay" className="z-[101] report-return-dialog" aria-busy={isPending || undefined}>
+        <ReturnReportForm title={dialogTitle}
+          description={disputing ? 'Schvalovatel uvidí tvůj důvod společně s původním výkazem a navrženými hodinami.' : 'Doplň, co je potřeba opravit v evidenci hodin.'}
+          label={disputing ? 'Důvod nesouhlasu' : 'Důvod vrácení'} value={returnNote}
+          onChange={note => { setReturnNote(note); setDialogError(''); }}
+          onCancel={closeDialog} onSubmit={submitReturn} busy={isPending}
+          confirmLabel={isPending ? (disputing ? 'Odesílám…' : 'Vracím…') : confirmLabel}
+          feedback={dialogError && <p role="alert" className="text-sm text-[var(--nodu-error-text)]">{dialogError}</p>} />
       </ApprovalStepDialogContent>
     </Dialog>
   </>);

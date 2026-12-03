@@ -271,6 +271,7 @@ export function mapTimelog(row: TimelogRow, days: TimelogDayRow[] = []): Timelog
     days: days.map(mapTimelogDay),
     km: Number(row.km ?? 0),
     note: row.note ?? '',
+    returnedByRole: row.status === 'rejected' && (row.returned_by_role === 'crewhead' || row.returned_by_role === 'coo') ? row.returned_by_role : null,
     crewDisputedAt: row.crew_disputed_at ?? null,
     reviewNote: row.review_note ?? '',
     crewConfirmationSnapshot: mapTimelogConfirmationSnapshot(row.crew_confirmation_snapshot, row),

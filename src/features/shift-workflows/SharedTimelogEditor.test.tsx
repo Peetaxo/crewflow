@@ -163,10 +163,10 @@ describe('shared evidence modal composition', () => {
     review();
     const total = within(screen.getByRole('region', { name: 'Souhrn hodin' }));
     expect(total.getByText('2 h')).toBeInTheDocument();
-    expect(total.getByText(/600.*Kč/)).toBeVisible();
+    expect(total.getByText('Celkem včetně náhrad').parentElement).toHaveTextContent(/600.*Kč/);
     act(() => h.session.edit({ ...h.session.getSnapshot().context.timelogs[0], days: [{ ...value.context.timelogs[0].days[0], t: '11:00' }] }));
     expect(total.getByText('3 h')).toBeInTheDocument();
-    expect(total.getByText(/900.*Kč/)).toBeVisible();
+    expect(total.getByText('Celkem včetně náhrad').parentElement).toHaveTextContent(/900.*Kč/);
   });
   it('opens the incomplete shift without submitting any part', () => {
     const value = data(); value.context.timelogs[1].days = [];
@@ -222,8 +222,8 @@ describe('shared evidence modal composition', () => {
     expect(review.getByRole('button', { name: 'Schválit a poslat COO' })).toBeEnabled();
     expect(review.queryByRole('textbox')).toBeNull();
     fireEvent.click(review.getByRole('button', { name: 'Vrátit k opravě' }));
-    const reason = within(screen.getByRole('dialog', { name: 'Vrátit k opravě' }));
-    expect(reason.getByRole('button', { name: 'Vrátit k opravě' })).toBeDisabled();
+    const reason = within(screen.getByRole('dialog', { name: 'Vrátit výkaz k opravě' }));
+    expect(reason.getByRole('button', { name: 'Vrátit výkaz' })).toBeDisabled();
     fireEvent.click(reason.getByRole('button', { name: 'Zrušit' }));
     expect(review.getByRole('button', { name: 'Upravit výkaz' })).toBeVisible();
     expect(h.write).not.toHaveBeenCalled();
@@ -251,7 +251,7 @@ describe('shared evidence modal composition', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Zkontrolovat úpravy' }));
     expect(screen.queryByLabelText('Dotčená směna')).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Důvod úpravy pro crew'), { target: { value: 'Druhá cesta' } });
-    expect(screen.getByRole('button', { name: 'Odeslat úpravy crew k potvrzení' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Odeslat k potvrzení Crew' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Zpět na úpravy' }));
     fireEvent.click(screen.getByRole('button', { name: 'Zpět na detail výkazu' }));
     fireEvent.click(screen.getByRole('button', { name: 'Pokračovat v úpravách' }));
@@ -281,7 +281,7 @@ describe('shared evidence modal composition', () => {
     expect(screen.getByText('Společná evidence')).toBeVisible();
     expect(screen.getAllByRole('region', { name: 'Změny ve výkazu' })).toHaveLength(2);
     fireEvent.change(screen.getByLabelText('Důvod úpravy pro crew'), { target: { value: 'Přepočítaná cesta.' } });
-    const send = screen.getByRole('button', { name: 'Odeslat úpravy crew k potvrzení' });
+    const send = screen.getByRole('button', { name: 'Odeslat k potvrzení Crew' });
     expect(send).toBeDisabled();
     fireEvent.change(screen.getByLabelText('Dotčená směna'), { target: { value: id(32) } });
     fireEvent.click(send);
@@ -297,7 +297,7 @@ describe('shared evidence modal composition', () => {
       eventIds: value.context.eventIds, timelogIds: value.context.timelogs.map((t) => t.supabaseId!), note: '', updatedAt: time };
     const h = setup(value, 'crewhead'); fireEvent.click(screen.getByRole('button', { name: 'Vrátit celé kolo' }));
     expect(h.write).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText('Důvod vrácení nebo úpravy'), { target: { value: 'Opravte čas' } });
+    fireEvent.change(screen.getByLabelText('Důvod vrácení'), { target: { value: 'Opravte čas' } });
     fireEvent.change(screen.getByLabelText('Dotčená směna'), { target: { value: id(31) } });
     fireEvent.click(screen.getByRole('button', { name: 'Vrátit celé kolo' }));
     await waitFor(() => expect(h.write).toHaveBeenCalledOnce());
@@ -310,8 +310,8 @@ const attached = { ...recipient, attachment: { id: id(81), invoice_number: '2026
 const review = () => fireEvent.click(screen.getByRole('button', { name: 'Zkontrolovat výkaz' }));
 const submit = () => fireEvent.click(screen.getByRole('button', { name: /^Odeslat (znovu )?ke schválení$/ }));
 function editNote(value: string) {
-  fireEvent.click(screen.getByRole('button', { name: 'Jídlo a poznámky ke dni' }));
-  fireEvent.change(screen.getByLabelText('Poznámka k výkazu'), { target: { value } });
+  review();
+  fireEvent.change(screen.getAllByLabelText('Poznámka k celému výkazu')[0], { target: { value } });
 }
 const pdf = () => new File(['%PDF-1.7'], 'faktura.pdf', { type: 'application/pdf' });
 
@@ -365,7 +365,6 @@ describe('optional invoice in the crew evidence editor', () => {
     const value = data(); value.context.timelogs.forEach((t) => { t.status = 'rejected'; });
     const first = setup(value, 'crew', 'supabase');
     editNote('Opravená poznámka');
-    review();
     expect(await screen.findByText(/2026-17/)).toBeInTheDocument();
     submit();
     await waitFor(() => expect(first.write).toHaveBeenCalledOnce());

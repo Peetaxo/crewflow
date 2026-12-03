@@ -205,13 +205,17 @@ describe('useTimelogApprovalActions', () => {
     expect(onSuccess).toHaveBeenCalledTimes(1);
   });
 
-  it('bypasses the note dialog for CH rejection and routes approvals through the central service', async () => {
+  it('sends the CH return reason and routes approvals through the central service', async () => {
     const { unmount } = render(<Harness timelogs={[pendingChTimelog(3)]} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Vrátit' }));
 
+    expect(updateTimelogStatuses).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Důvod vrácení'), { target: { value: '  Doplň konec směny.  ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Vrátit výkaz' }));
     await waitFor(() => {
       expect(updateTimelogStatuses).toHaveBeenCalledWith([3], 'rej', {
+        note: 'Doplň konec směny.',
         expectedReviewKeys: expect.any(Array),
         assertCurrent: expect.any(Function),
         currentProfileId: 'profile-coo',
@@ -243,6 +247,9 @@ describe('useTimelogApprovalActions', () => {
     const { unmount } = render(<Harness timelogs={[pendingChTimelog(3)]} onSuccess={onSuccess} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Vrátit' }));
+    fireEvent.change(screen.getByLabelText('Důvod vrácení'), { target: { value: 'Oprav hodiny.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Vrátit výkaz' }));
+    expect(updateTimelogStatuses).toHaveBeenCalledOnce();
     unmount();
     await act(async () => {
       resolveRequest?.();

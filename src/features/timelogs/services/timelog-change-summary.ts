@@ -1,5 +1,5 @@
 import type { Timelog, TimelogDay, TimelogMeal, TimelogType } from '../../../types';
-import { normalizeMealSelection } from '../../../utils';
+import { calculateDayHours, normalizeMealSelection } from '../../../utils';
 
 const phaseLabels: Record<TimelogType, string> = {
   pripravy: 'Přípravy',
@@ -201,3 +201,108 @@ export const buildTimelogChangeSummary = (timelog: Timelog): string[] => {
 
   return changes.length > 0 ? changes : ['CH výkaz zkontroloval bez změny hodin.'];
 };
+
+export type CorrectionValues = Pick<Timelog, 'days' | 'note' | 'km'>;
+export interface CorrectionRow { label: string; before: string; after: string }
+export interface CorrectionSegment {
+  phase: string;
+  type: TimelogType;
+  contextTime: string;
+  rows: CorrectionRow[];
+  beforeHours: number;
+  afterHours: number;
+}
+export interface CorrectionDayChange { date: string; segments: CorrectionSegment[] }
+
+// Old records and replaced database rows may have no shared IDs. Match identical
+// intervals first so that a single edited interval cannot claim its unchanged sibling.
+function matchIntervals(base: TimelogDay[], other: TimelogDay[]) {
+  const matches = new Map<TimelogDay, TimelogDay>();
+  const rest = [...other];
+  const pair = (day: TimelogDay, index: number) => {
+    if (index >= 0) matches.set(day, rest.splice(index, 1)[0]);
+  };
+  base.forEach(day => { if (day.id) pair(day, rest.findIndex(item => item.id === day.id)); });
+  base.forEach(day => {
+    if (!matches.has(day)) pair(day, rest.findIndex(item => getDaySignature(day) === getDaySignature(item)));
+  });
+  const minutes = (time: string) => {
+    const [hour, minute] = time.split(':').map(Number);
+    return hour * 60 + (minute || 0);
+  };
+  // Rank all remaining pairs together. An earlier removed shift must not take
+  // a later shift that still shares its start/end time, even if neither has IDs.
+  const candidates = base.filter(day => !matches.has(day)).flatMap(day => rest.map(item => ({
+    day, item, score: getSameDateEditScore(day, item),
+    distance: Math.abs(minutes(day.f) - minutes(item.f)) + Math.abs(minutes(day.t) - minutes(item.t)),
+    matchingTimes: Number(day.f === item.f) + Number(day.t === item.t),
+  }))).sort((a, b) => b.matchingTimes - a.matchingTimes || a.score - b.score || a.distance - b.distance);
+  for (const { day, item } of candidates) {
+    if (!matches.has(day)) pair(day, rest.indexOf(item));
+  }
+  return { matches, rest };
+}
+
+function segmentValues(day?: TimelogDay) {
+  const meals = day && normalizeMealSelection(day).map(meal => mealLabels[meal]).join(' + ');
+  return {
+    Čas: day ? formatTimeRange(day.f, day.t) : '—',
+    Fáze: day ? phaseLabels[day.type] : '—',
+    Jídlo: meals ? meals.charAt(0).toUpperCase() + meals.slice(1) : '—',
+    Poznámka: day?.note?.trim() || '—',
+  };
+}
+
+function describeSegment(before?: TimelogDay, after?: TimelogDay, previous?: TimelogDay): CorrectionSegment | null {
+  const anchor = after ?? before ?? previous;
+  if (!anchor) return null;
+  const from = segmentValues(before), to = segmentValues(after), prior = segmentValues(previous);
+  const fields = Object.keys(from) as Array<keyof typeof from>;
+  const rows = fields.filter(key => {
+    if (key === 'Fáze' && (!before || !after)) return false;
+    return from[key] !== to[key] || (previous !== undefined && prior[key] !== to[key]);
+  }).map(label => ({ label, before: from[label], after: to[label] }));
+  if (!rows.length) return null;
+  return { phase: phaseLabels[anchor.type], type: anchor.type, contextTime: formatTimeRange(anchor.f, anchor.t), rows,
+    beforeHours: before ? calculateDayHours(before.f, before.t) : 0, afterHours: after ? calculateDayHours(after.f, after.t) : 0 };
+}
+
+export function correctionDayChanges(before: CorrectionValues, after: CorrectionValues, previousProposal?: CorrectionValues): CorrectionDayChange[] {
+  const dates = [...new Set([...before.days, ...after.days, ...(previousProposal?.days ?? [])].map(day => day.d))].sort();
+  return dates.flatMap(date => {
+    const onDate = (values: CorrectionValues) => values.days.filter(day => day.d === date).sort((a, b) => a.f.localeCompare(b.f) || a.t.localeCompare(b.t));
+    const original = onDate(before);
+    const proposed = matchIntervals(original, onDate(after));
+    const anchors = [...original, ...proposed.rest];
+    const previous = matchIntervals(anchors, previousProposal ? onDate(previousProposal) : []);
+    const segments = anchors.map(day => {
+      const isOriginal = proposed.matches.has(day) || original.includes(day);
+      const old = isOriginal ? day : undefined;
+      const next = isOriginal ? proposed.matches.get(day) : day;
+      const prior = previous.matches.get(day);
+      const section = describeSegment(old, next, prior);
+      // A section removed in the rejected proposal can be restored in full.
+      if (previousProposal && !prior && old && next && !section) {
+        return { phase: phaseLabels[next.type], type: next.type, contextTime: formatTimeRange(next.f, next.t),
+          beforeHours: calculateDayHours(old.f, old.t), afterHours: calculateDayHours(next.f, next.t),
+          rows: [{ label: 'Čas', before: formatTimeRange(old.f, old.t), after: formatTimeRange(next.f, next.t) }] };
+      }
+      return section;
+    }).concat(previous.rest.map(day => describeSegment(undefined, undefined, day)))
+      .filter((segment): segment is CorrectionSegment => Boolean(segment))
+      .sort((a, b) => a.contextTime.localeCompare(b.contextTime));
+    return segments.length ? [{ date, segments }] : [];
+  });
+}
+
+export function correctionReasons(report: Timelog) {
+  const proposal = report.crewConfirmationSnapshot;
+  if (proposal?.disputeReason !== undefined && report.crewDisputedAt) {
+    return { reason: proposal.reason ?? '', dispute: proposal.disputeReason };
+  }
+  const note = report.reviewNote?.trim() || '';
+  if (!report.crewDisputedAt) return { reason: note, dispute: '' };
+  const last = note.lastIndexOf('\nCrew: ');
+  if (last >= 0) return { reason: note.slice(0, last), dispute: note.slice(last + 7) };
+  return { reason: '', dispute: note.replace(/^Crew: /, '') };
+}

@@ -1,9 +1,10 @@
+import { returnRoleAfterTransition } from '../timelogs/services/timelog-status-labels';
 import type { Timelog, TimelogApproval, TimelogStatus } from '../../types';
 import { canEditTimelog, correctionReviewStatus } from '../timelogs/services/timelog-permissions';
 import { normalizeMealSelection } from '../../utils';
 import { createStableDraftUuid } from '../stable-draft-identity';
 import { assertTimelogComplete } from '../timelogs/services/timelog-validation';
-import { mapTimelogConfirmationSnapshot } from '../timelogs/services/timelog-confirmation-snapshot';
+import { recordTimelogCorrection, returnedTimelogSnapshot } from '../timelogs/services/timelog-confirmation-snapshot';
 import { assertShiftBatchCommand, parseShiftBatchResult } from './shift-workflows.batch-contract';
 import type { ShiftBatchCommand, ShiftReportPayload } from './shift-workflows.batch-commands';
 import { canManageShiftWorkflows, canonicalUuid, ShiftWorkflowError, shiftWorkflowConflict, type ShiftWorkflowScope } from './shift-workflows.contract';
@@ -230,19 +231,35 @@ export function createLocalShiftBatchExecutor(deps: Dependencies) {
     const beforeSnapshot = command.kind === 'transition' && command.action === 'correct' ? selected.map(receiptReport) : null;
     const updated = selected.map((report): Timelog => {
       const meta = { ...metadataFor(report) };
-      let next = { ...applyWrite(report, writes?.find((t) => t.id === report.supabaseId)), updatedAt: now, status: nextStatus ?? report.status };
+      const status = nextStatus ?? report.status;
+      let next = { ...applyWrite(report, writes?.find((t) => t.id === report.supabaseId)), updatedAt: now, status,
+        returnedByRole: returnRoleAfterTransition(report, status) };
       if (command.kind === 'submit') {
-        meta.submittedAt = now; meta.approvedAt = null; meta.snapshot = null;
-        next = { ...next, reviewNote: undefined, crewDisputedAt: undefined, crewConfirmationSnapshot: null };
+        meta.submittedAt = now; meta.approvedAt = null;
+        meta.snapshot = report.crewConfirmationSnapshot?.revisions ? returnedTimelogSnapshot(report.crewConfirmationSnapshot) : null;
+        next = { ...next, reviewNote: undefined, crewDisputedAt: undefined, crewConfirmationSnapshot: meta.snapshot ? returnedTimelogSnapshot(report.crewConfirmationSnapshot) : null };
       }
       if (command.kind === 'transition') {
         if (command.action === 'correct') {
           const { crew_confirmation_snapshot: _old, ...before } = receiptReport(report);
-          meta.snapshot = before;
-          next.crewConfirmationSnapshot = mapTimelogConfirmationSnapshot(before, { id: report.supabaseId!, event_id: report.eventSupabaseId!,
-            contractor_id: report.contractorProfileId!, updated_at: now });
+          next.crewConfirmationSnapshot = recordTimelogCorrection(report, next, now, command.note.trim());
+          meta.snapshot = { ...before, presentation: next.crewConfirmationSnapshot };
         }
-        if (command.action === 'dispute') next.crewDisputedAt = now;
+        if (command.action === 'confirm' && report.crewConfirmationSnapshot) {
+          next.crewConfirmationSnapshot = { ...report.crewConfirmationSnapshot, confirmedAt: now };
+          meta.snapshot = next.crewConfirmationSnapshot;
+        }
+        if (command.action === 'return' && report.crewConfirmationSnapshot) {
+          next.crewConfirmationSnapshot = returnedTimelogSnapshot(report.crewConfirmationSnapshot);
+          meta.snapshot = next.crewConfirmationSnapshot;
+        }
+        if (command.action === 'dispute') {
+          next.crewDisputedAt = now;
+          if (report.crewConfirmationSnapshot) {
+            next.crewConfirmationSnapshot = { ...report.crewConfirmationSnapshot, reason: report.reviewNote ?? '', disputeReason: command.note.trim() };
+            meta.snapshot = next.crewConfirmationSnapshot;
+          }
+        }
         if (['confirm', 'correct', 'return'].includes(command.action)) next.crewDisputedAt = undefined;
         if (command.action === 'correct' || command.action === 'return') next.reviewNote = command.note.trim();
         if (command.action === 'dispute') next.reviewNote = [report.reviewNote, 'Crew: ' + command.note.trim()].filter(Boolean).join('\n');

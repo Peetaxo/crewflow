@@ -335,8 +335,12 @@ describe('frozen local rounds and approval lifecycle', () => {
     const command = f.transition('return');
     const result = parseShiftBatchResult(f.store.executeBatch(role === 'coo' ? coo : ch, command), command);
     expect(result.timelogs.every((t) => t.status === 'rejected' && t.note === 'report note')).toBe(true);
+    const returned = f.data.timelogs.filter(t => t.status === 'rejected');
+    expect(returned).toHaveLength(result.timelogs.length);
+    expect(returned.every(t => t.returnedByRole === role)).toBe(true);
     const submit = f.draft('submit');
     expect(parseShiftBatchResult(f.store.executeBatch(crew, submit), submit).round?.id).not.toBe(result.round?.id);
+    expect(f.data.timelogs.every(t => !t.returnedByRole)).toBe(true);
     expect(f.store.read(crew).rounds).toHaveLength(2);
   });
 });

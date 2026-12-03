@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { toast } from 'sonner';
 import { Dialog, DialogTrigger } from '../components/ui/dialog';
@@ -6,43 +5,36 @@ import { useAppContext } from '../context/useAppContext';
 import { KM_RATE } from '../data';
 import { TimelogReviewContent, TimelogReviewDetails } from '../features/timelogs/components/TimelogReviewDialog';
 import { displayTimelogMoney } from '../features/timelogs/components/timelog-summary-format';
-import { useTimelogApprovalActions } from '../features/timelogs/hooks/useTimelogApprovalActions';
+import type { useTimelogApprovalActions } from '../features/timelogs/hooks/useTimelogApprovalActions';
 import { canEditTimelog } from '../features/timelogs/services/timelog-permissions';
 import type { Contractor, Event, Timelog } from '../types';
 import { calculateMealAllowance, calculateTotalHours } from '../utils';
 
 interface DashboardApprovalRowProps {
   timelog: Timelog;
+  reviewed: Timelog | null;
+  canReadCrewNote: boolean;
+  onReview: (report: Timelog | null) => void;
   event: Event;
   contractor: Contractor;
   isMobile: boolean;
   currentProfileId: string | null;
+  actions: ReturnType<typeof useTimelogApprovalActions>;
   reviewSelection: (ids: number[]) => boolean;
 }
 
-export default function DashboardApprovalRow({ timelog, event, contractor, isMobile, currentProfileId, reviewSelection }: DashboardApprovalRowProps) {
+export default function DashboardApprovalRow({ timelog, reviewed, canReadCrewNote, onReview, event, contractor, isMobile, currentProfileId, reviewSelection, actions }: DashboardApprovalRowProps) {
   const { role, setEditingTimelog } = useAppContext();
-  const [reviewed, setReviewed] = useState<Timelog | null>(null);
-  const report = reviewed ?? timelog;
-  const openSharedReview = (ids: number[]) => {
-    const routed = reviewSelection(ids);
-    if (routed) setReviewed(null);
-    return routed;
-  };
-  const actions = useTimelogApprovalActions({
-    currentProfileId, timelogs: [report], reviewSelection: openSharedReview,
-    onSuccess: () => setReviewed(null),
-  });
-  const hours = calculateTotalHours(report.days);
+  const hours = calculateTotalHours(timelog.days);
   const mealsEnabled = Boolean(event.mealAllowanceEnabled);
-  const meals = calculateMealAllowance(report.days, { enabled: mealsEnabled });
-  const total = hours * contractor.rate + report.km * KM_RATE + meals;
+  const meals = calculateMealAllowance(timelog.days, { enabled: mealsEnabled });
+  const total = hours * contractor.rate + timelog.km * KM_RATE + meals;
 
   const changeOpen = (next: boolean) => {
     if (actions.isPending) return;
     try {
-      if (next && openSharedReview([timelog.id])) return;
-      setReviewed(next ? structuredClone(timelog) : null);
+      if (next && reviewSelection([timelog.id])) { onReview(null); return; }
+      onReview(next ? structuredClone(timelog) : null);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Výkaz se nepodařilo otevřít.');
     }
@@ -73,12 +65,11 @@ export default function DashboardApprovalRow({ timelog, event, contractor, isMob
         </button>
       </DialogTrigger>
       {reviewed && <TimelogReviewContent person={contractor.name} event={event} role={role} busy={actions.isPending} dismiss={() => changeOpen(false)}>
-        <TimelogReviewDetails person={contractor.name} report={reviewed} event={event} role={role} busy={actions.isPending}
+        <TimelogReviewDetails person={contractor.name} report={reviewed} event={event} role={role} busy={actions.isPending} canReadCrewNote={canReadCrewNote}
           rate={contractor.hasKnownRate === false ? undefined : contractor.rate}
           onEdit={canEditTimelog(reviewed, role, currentProfileId, event) ? () => setEditingTimelog(reviewed) : undefined}
           onReturn={() => actions.execute([reviewed.id], 'rej')}
           onApprove={() => actions.execute([reviewed.id], role === 'crewhead' ? 'ch' : 'coo')} />
-        {actions.dialog}
       </TimelogReviewContent>}
     </Dialog>
   );

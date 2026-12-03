@@ -1,3 +1,4 @@
+import { returnRoleAfterTransition } from '../timelogs/services/timelog-status-labels';
 import { canEditTimelog } from '../timelogs/services/timelog-permissions';
 import { getActiveTimelogApproval } from '../timelogs/services/timelog-approval-state';
 import type { Event, Role, Timelog } from '../../types';
@@ -72,7 +73,9 @@ export function createShiftEvidenceSession(options: {
       const changedSince = revisions.get(raw.id) !== attempt.revisions.get(raw.id);
       savedRevisions.set(raw.id, attempt.revisions.get(raw.id)!);
       correctionOriginals.delete(raw.id);
-      return { ...report, status: raw.status, updatedAt: raw.updated_at, submittedAt: raw.submitted_at ?? undefined,
+      // The writer verified the receipt against this report's frozen status/version.
+      // Carry the return stage without adding keys to the deployed strict wire schema.
+      return { ...report, returnedByRole: returnRoleAfterTransition(report, raw.status), status: raw.status, updatedAt: raw.updated_at, submittedAt: raw.submitted_at ?? undefined,
         crewDisputedAt: raw.crew_disputed_at ?? undefined, approvedAt: raw.approved_at ?? undefined, reviewNote: raw.review_note ?? '',
         crewConfirmationSnapshot: mapTimelogConfirmationSnapshot(raw.crew_confirmation_snapshot, raw),
         ...(changedSince ? {} : { km: raw.km, note: raw.note, days: raw.days.map((d) => ({

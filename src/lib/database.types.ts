@@ -1768,6 +1768,7 @@ export interface Database {
           id: string;
           event_id: string;
           contractor_id: string;
+          returned_by_role: string | null;
           crew_disputed_at: string | null;
           crew_confirmation_snapshot: Json | null;
           km: number | null;
@@ -1783,6 +1784,7 @@ export interface Database {
           id?: string;
           event_id: string;
           contractor_id: string;
+          returned_by_role?: never;
           crew_disputed_at?: string | null;
           crew_confirmation_snapshot?: Json | null;
           km?: number | null;
@@ -1798,6 +1800,7 @@ export interface Database {
           id?: string;
           event_id?: string;
           contractor_id?: string;
+          returned_by_role?: never;
           crew_disputed_at?: string | null;
           crew_confirmation_snapshot?: Json | null;
           km?: number | null;
@@ -2093,6 +2096,10 @@ export interface Database {
           p_role: AppRole;
         };
         Returns: void;
+      };
+      return_ch_timelogs_atomic: {
+        Args: { p_targets: Json; p_reason: string };
+        Returns: Json;
       };
       transition_timelog_statuses_atomic: {
         Args: {

@@ -17,7 +17,7 @@ const testMocks = vi.hoisted(() => ({
   setEditingTimelog: vi.fn(),
   setCurrentTab: vi.fn(),
   setSelectedContractorProfileId: vi.fn(),
-  saveTimelog: vi.fn().mockResolvedValue(undefined),
+  saveTimelog: vi.fn().mockImplementation(async (report: Timelog) => report),
   reloadTimelogForEditor: vi.fn(),
   updateTimelogStatuses: vi.fn(),
 }));
@@ -99,7 +99,7 @@ vi.mock('sonner', () => ({
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 const selectTime = (label: 'Od' | 'Do', time: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value: time } });
-const openCosts = () => click('Jídlo a poznámky ke dni');
+const openReview = () => click('Zkontrolovat výkaz');
 
 const syncEditingTimelogUpdates = () => {
   testMocks.setEditingTimelog.mockImplementation((nextTimelog: Timelog | null) => {
@@ -182,7 +182,7 @@ describe('MobileTimelogEditModal', () => {
     testState.editingTimelog!.status = 'pending_crew_confirmation';
     if (coo) testState.editingTimelog!.approvals = [{ supersededAt: null, status: 'pending' } as NonNullable<Timelog['approvals']>[number]];
     render(<MobileTimelogEditModal />);
-    click('Zkontrolovat výkaz');
+    expect(screen.getByRole('heading', { name: 'Potvrzení změn' })).toBeVisible();
     expect(testMocks.saveTimelog).not.toHaveBeenCalled();
     click('Potvrdit a odeslat');
     await waitFor(() => expect(testMocks.saveTimelog).toHaveBeenCalledWith(expect.objectContaining({ status: coo ? 'pending_coo' : 'pending_ch' })));
@@ -210,21 +210,20 @@ describe('MobileTimelogEditModal', () => {
     fireEvent.change(evening.getByLabelText('Do'), { target: { value: '02:00' } });
     fireEvent.change(evening.getByLabelText('Fáze úseku 2'), { target: { value: 'deinstal' } });
     expect(evening.getByText('Konec následující den')).toBeVisible();
-    openCosts();
     fireEvent.change(screen.getByLabelText('Jídlo v úseku 1'), { target: { value: 'obed' } });
-    fireEvent.change(screen.getByLabelText('Poznámka k úseku 2'), { target: { value: 'Noční návrat.' } });
+    fireEvent.change(screen.getByLabelText('Poznámka ke dni'), { target: { value: 'Noční návrat.' } });
+    openReview();
     fireEvent.change(screen.getByLabelText('Cestovné celkem (km)'), { target: { value: '10' } });
-    click('Zkontrolovat výkaz');
     const summary = screen.getByRole('dialog', { name: 'Souhrn výkazu' });
     expect(summary).toHaveTextContent('11 h');
     expect(summary).toHaveTextContent('22:00–02:00');
-    expect(summary).toHaveTextContent('Práce 3 300 Kč');
-    expect(summary).toHaveTextContent('Cesta 56 Kč');
-    expect(summary).toHaveTextContent('Jídlo 250 Kč');
+    expect(summary).toHaveTextContent('11 h × 300 Kč/h');
+    expect(summary).toHaveTextContent('Cestovné · 10 km');
+    expect(summary).toHaveTextContent(/Stravné\s*250 Kč/);
     expect(summary).toHaveTextContent('3 606 Kč');
     click('Odeslat ke schválení');
     await waitFor(() => expect(testMocks.saveTimelog).toHaveBeenCalledWith(expect.objectContaining({
-      km: 10, days: [expect.objectContaining({ meals: ['obed'] }), expect.objectContaining({ note: 'Noční návrat.', type: 'deinstal' })],
+      km: 10, days: [expect.objectContaining({ meals: ['obed'], note: 'Noční návrat.' }), expect.objectContaining({ type: 'deinstal' })],
     })));
   });
 
@@ -266,10 +265,10 @@ describe('MobileTimelogEditModal', () => {
     testState.editingTimelog!.days[0].meals = ['vecere'];
     render(<MobileTimelogEditModal />);
     click('Další den');
-    openCosts();
     fireEvent.change(screen.getByLabelText('Jídlo v úseku 1'), { target: { value: 'obed,vecere' } });
     fireEvent.change(screen.getByLabelText('Jídlo v úseku 1'), { target: { value: '' } });
-    fireEvent.change(screen.getByLabelText('Poznámka k výkazu'), { target: { value: 'Cesta domluvena.' } });
+    openReview();
+    fireEvent.change(screen.getByLabelText('Poznámka k celému výkazu'), { target: { value: 'Cesta domluvena.' } });
     fireEvent.change(screen.getByLabelText('Cestovné celkem (km)'), { target: { value: '42' } });
     click('Zpět na úpravy');
     fireEvent.change(screen.getByLabelText('Fáze úseku 1'), { target: { value: 'pripravy' } });
@@ -309,12 +308,12 @@ describe('MobileTimelogEditModal', () => {
     vi.useFakeTimers();
     testState.editingTimelog = { ...testState.editingTimelog!, supabaseId: 'report-1', updatedAt: 'v1' };
     const view = render(<MobileTimelogEditModal />);
-    openCosts();
-    fireEvent.change(screen.getByLabelText('Poznámka k výkazu'), { target: { value: 'My unsaved draft' } });
+    openReview();
+    fireEvent.change(screen.getByLabelText('Poznámka k celému výkazu'), { target: { value: 'My unsaved draft' } });
 
     testState.editingTimelog = { ...testState.editingTimelog!, note: 'Another writer', updatedAt: 'v2' };
     view.rerender(<MobileTimelogEditModal />);
-    expect(screen.getByLabelText('Poznámka k výkazu')).toHaveValue('My unsaved draft');
+    expect(screen.getByLabelText('Poznámka k celému výkazu')).toHaveValue('My unsaved draft');
     await act(async () => { await vi.advanceTimersByTimeAsync(800); });
 
     expect(testMocks.saveTimelog).toHaveBeenCalledWith(expect.objectContaining({ note: 'My unsaved draft', updatedAt: 'v1' }));
@@ -331,12 +330,12 @@ describe('MobileTimelogEditModal', () => {
       .mockResolvedValueOnce(current);
     render(<MobileTimelogEditModal />);
 
-    openCosts();
-    fireEvent.change(screen.getByLabelText('Poznámka k výkazu'), { target: { value: 'My unsaved draft' } });
+    openReview();
+    fireEvent.change(screen.getByLabelText('Poznámka k celému výkazu'), { target: { value: 'My unsaved draft' } });
     fireEvent.change(screen.getByLabelText('Cestovné celkem (km)'), { target: { value: '42' } });
     await act(async () => { await vi.advanceTimersByTimeAsync(800); });
 
-    expect(screen.getByLabelText('Poznámka k výkazu')).toHaveValue('My unsaved draft');
+    expect(screen.getByLabelText('Poznámka k celému výkazu')).toHaveValue('My unsaved draft');
     expect(screen.getByLabelText('Cestovné celkem (km)')).toHaveValue(42);
     expect(testMocks.setEditingTimelog).not.toHaveBeenCalledWith(null);
     expect(screen.getByRole('alert')).toHaveTextContent('Výkaz se mezitím změnil.');
@@ -346,13 +345,13 @@ describe('MobileTimelogEditModal', () => {
 
     expect(testMocks.reloadTimelogForEditor).toHaveBeenCalledWith(expect.objectContaining({ note: 'My unsaved draft', km: 42, updatedAt: 'v1' }));
     expect(screen.getByRole('alert')).toHaveTextContent('Výkaz se během načítání změnil.');
-    expect(screen.getByLabelText('Poznámka k výkazu')).toHaveValue('My unsaved draft');
+    expect(screen.getByLabelText('Poznámka k celému výkazu')).toHaveValue('My unsaved draft');
     expect(screen.getByLabelText('Cestovné celkem (km)')).toHaveValue(42);
     expect(testState.editingTimelog).toMatchObject({ note: 'My unsaved draft', km: 42, updatedAt: 'v1' });
     fireEvent.click(screen.getByRole('button', { name: 'Načíst aktuální verzi' }));
     await act(async () => { await Promise.resolve(); });
 
-    expect(screen.getByLabelText('Poznámka k výkazu')).toHaveValue('Another writer');
+    expect(screen.getByLabelText('Poznámka k celému výkazu')).toHaveValue('Another writer');
     expect(screen.getByLabelText('Cestovné celkem (km)')).toHaveValue(18);
     expect(testMocks.setEditingTimelog).toHaveBeenLastCalledWith(current);
   });
@@ -361,9 +360,8 @@ describe('MobileTimelogEditModal', () => {
     vi.useFakeTimers();
     testMocks.saveTimelog.mockRejectedValueOnce(new Error('Výkaz se mezitím změnil.'));
     render(<MobileTimelogEditModal />);
-    openCosts();
-    fireEvent.change(screen.getByLabelText('Poznámka k výkazu'), { target: { value: 'My unsaved draft' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Zkontrolovat výkaz' }));
+    openReview();
+    fireEvent.change(screen.getByLabelText('Poznámka k celému výkazu'), { target: { value: 'My unsaved draft' } });
     const confirmation = screen.getByRole('dialog', { name: 'Souhrn výkazu' });
     await act(async () => {
       fireEvent.click(within(confirmation).getByRole('button', { name: 'Odeslat ke schválení' }));
@@ -371,8 +369,8 @@ describe('MobileTimelogEditModal', () => {
     });
 
     expect(screen.queryByRole('dialog', { name: 'Souhrn výkazu' })).not.toBeInTheDocument();
-    openCosts();
-    expect(screen.getByLabelText('Poznámka k výkazu')).toHaveValue('My unsaved draft');
+    openReview();
+    expect(screen.getByLabelText('Poznámka k celému výkazu')).toHaveValue('My unsaved draft');
     expect(screen.getByRole('alert')).toHaveTextContent('Výkaz se mezitím změnil.');
     expect(screen.getByRole('button', { name: 'Načíst aktuální verzi' })).toBeVisible();
   });
@@ -382,8 +380,8 @@ describe('MobileTimelogEditModal', () => {
     let resolveSave!: (report: Timelog) => void;
     testMocks.saveTimelog.mockImplementationOnce(() => new Promise<Timelog>((resolve) => { resolveSave = resolve; }));
     const view = render(<MobileTimelogEditModal />);
-    openCosts();
-    fireEvent.change(screen.getByLabelText('Poznámka k výkazu'), { target: { value: 'Pending draft' } });
+    openReview();
+    fireEvent.change(screen.getByLabelText('Poznámka k celému výkazu'), { target: { value: 'Pending draft' } });
     await act(async () => { await vi.advanceTimersByTimeAsync(800); });
     const sent = testMocks.saveTimelog.mock.calls[0][0] as Timelog;
     testState.editingTimelog = { ...testState.editingTimelog!, status: 'pending_ch' };
@@ -397,8 +395,8 @@ describe('MobileTimelogEditModal', () => {
   it('retires queued autosave as soon as the editor is closed', async () => {
     vi.useFakeTimers();
     render(<MobileTimelogEditModal />);
-    openCosts();
-    fireEvent.change(screen.getByLabelText('Poznámka k výkazu'), { target: { value: 'Not submitted' } });
+    openReview();
+    fireEvent.change(screen.getByLabelText('Poznámka k celému výkazu'), { target: { value: 'Not submitted' } });
     click('Zpět na úpravy');
     click('Zavřít evidenci');
     await act(async () => { await vi.advanceTimersByTimeAsync(800); });
@@ -411,8 +409,8 @@ describe('MobileTimelogEditModal', () => {
     let resolveSave!: (report: Timelog) => void;
     testMocks.saveTimelog.mockImplementationOnce(() => new Promise<Timelog>((resolve) => { resolveSave = resolve; }));
     render(<MobileTimelogEditModal />);
-    openCosts();
-    fireEvent.change(screen.getByLabelText('Poznámka k výkazu'), { target: { value: 'In flight' } });
+    openReview();
+    fireEvent.change(screen.getByLabelText('Poznámka k celému výkazu'), { target: { value: 'In flight' } });
     await act(async () => { await vi.advanceTimersByTimeAsync(800); });
     const sent = testMocks.saveTimelog.mock.calls[0][0] as Timelog;
     click('Zpět na úpravy');
@@ -426,15 +424,16 @@ describe('MobileTimelogEditModal', () => {
     let resolveSave!: (report: Timelog) => void;
     testMocks.saveTimelog.mockImplementationOnce(() => new Promise<Timelog>((resolve) => { resolveSave = resolve; }));
     render(<MobileTimelogEditModal />);
-    openCosts();
-    fireEvent.change(screen.getByLabelText('Poznámka k výkazu'), { target: { value: 'First' } });
+    openReview();
+    fireEvent.change(screen.getByLabelText('Poznámka k celému výkazu'), { target: { value: 'First' } });
     await act(async () => { await vi.advanceTimersByTimeAsync(800); });
     const sent = testMocks.saveTimelog.mock.calls[0][0] as Timelog;
-    fireEvent.change(screen.getByLabelText('Poznámka k výkazu'), { target: { value: 'Latest' } });
+    fireEvent.change(screen.getByLabelText('Poznámka k celému výkazu'), { target: { value: 'Latest' } });
     fireEvent.change(screen.getByLabelText('Cestovné celkem (km)'), { target: { value: '42' } });
     await act(async () => { resolveSave({ ...sent, updatedAt: '2026-09-23T12:00:00Z' }); await Promise.resolve(); });
     expect(testMocks.setEditingTimelog).not.toHaveBeenLastCalledWith(expect.objectContaining({ note: 'First' }));
-    expect(screen.getByLabelText('Poznámka k výkazu')).toHaveValue('Latest');
+    expect(screen.getByLabelText('Poznámka k celému výkazu')).toHaveValue('Latest');
+    click('Zpět na úpravy');
     fireEvent.click(screen.getByRole('button', { name: 'Uložit výkaz' }));
     await act(async () => { await Promise.resolve(); });
     expect(testMocks.saveTimelog).toHaveBeenLastCalledWith(expect.objectContaining({ note: 'Latest', km: 42, updatedAt: '2026-09-23T12:00:00Z' }));
@@ -452,7 +451,7 @@ describe('MobileTimelogEditModal', () => {
     testData.event.supabaseId = undefined;
     testData.event.scheduleVersion = undefined;
     testData.event.freeDays = undefined;
-    testMocks.saveTimelog.mockResolvedValue(undefined);
+    testMocks.saveTimelog.mockImplementation(async (report: Timelog) => report);
     testState.editingTimelog = {
       id: 1,
       eid: 1,
@@ -511,13 +510,14 @@ describe('MobileTimelogEditModal', () => {
     let resolveSave!: (timelog: Timelog) => void;
     testMocks.saveTimelog.mockImplementationOnce(() => new Promise<Timelog>((resolve) => { resolveSave = resolve; }));
     const view = render(<MobileTimelogEditModal />);
-    openCosts();
-    fireEvent.change(screen.getByLabelText('Poznámka k výkazu'), { target: { value: 'Before save' } });
+    openReview();
+    fireEvent.change(screen.getByLabelText('Poznámka k celému výkazu'), { target: { value: 'Before save' } });
     await act(async () => { await vi.advanceTimersByTimeAsync(800); });
     const sent = testMocks.saveTimelog.mock.calls[0][0] as Timelog;
-    fireEvent.change(screen.getByLabelText('Poznámka k výkazu'), { target: { value: 'Latest note' } });
+    fireEvent.change(screen.getByLabelText('Poznámka k celému výkazu'), { target: { value: 'Latest note' } });
     fireEvent.change(screen.getByLabelText('Cestovné celkem (km)'), { target: { value: '42' } });
-    fireEvent.change(screen.getByLabelText('Poznámka k úseku 1'), { target: { value: 'Latest day note' } });
+    click('Zpět na úpravy');
+    fireEvent.change(screen.getByLabelText('Poznámka ke dni'), { target: { value: 'Latest day note' } });
     const latestDays = testState.editingTimelog!.days;
     testData.event = { ...testData.event, id: 7 };
     testData.extraEvents = [{ ...testData.event, id: 1, supabaseId: 'event-uuid-other', name: 'OTHER' }];
@@ -558,9 +558,11 @@ describe('MobileTimelogEditModal', () => {
 
     render(<MobileTimelogEditModal />);
 
-    expect(screen.getByText('Upraveno CH')).toBeInTheDocument();
-    expect(screen.getByText('Čeká na tvoje potvrzení')).toBeInTheDocument();
-    expect(screen.getByText('13. 7. Čas 08:00–17:00 -> 08:00–19:00')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Změny od CH' })).toBeVisible();
+    const day = within(screen.getByRole('region', { name: 'Pondělí 13. 7.' }));
+    expect(day.getByText('08:00–17:00')).toBeVisible();
+    expect(day.getByText('08:00–19:00')).toBeVisible();
+    expect(day.getByText('+120 min')).toBeVisible();
   });
 
   it('autosaves draft time changes after the user pauses on a value', async () => {
@@ -789,14 +791,14 @@ describe('MobileTimelogEditModal', () => {
 
     render(<MobileTimelogEditModal />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Jídlo a poznámky ke dni' }));
-    expect(screen.getByText(/· Poznámka Crew/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Poznámka Crew k celému výkazu' })).toBeVisible();
     expect(screen.getByText('Crew napsal původní poznámku.')).toBeInTheDocument();
 
+    selectTime('Do', '17:15');
+    click('Zkontrolovat úpravy');
     fireEvent.change(screen.getByLabelText('Poznámka pro Crew'), {
       target: { value: 'Upravil jsem konec podle telefonu.' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Zkontrolovat úpravy' }));
     fireEvent.click(screen.getByRole('button', { name: 'Odeslat k potvrzení Crew' }));
 
     await waitFor(() => expect(testMocks.saveTimelog).toHaveBeenCalledWith(expect.objectContaining({

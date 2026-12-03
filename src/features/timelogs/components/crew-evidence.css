@@ -1,0 +1,56 @@
+.crew-evidence-screen {
+  --report-edge: 16px;
+  --mr-line: var(--report-line, #e3dad2);
+}
+.crew-evidence-screen .correction-body { gap: 16px; padding-top: 14px; }
+.crew-evidence-screen .correction-person {
+  min-height: 98px;
+  align-content: start;
+  gap: 4px;
+  padding: 10px;
+}
+.crew-evidence-screen .correction-person .correction-event {
+  color: var(--report-brown, #874515);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 650;
+}
+.crew-evidence-screen .correction-person h3 { font-size: 26px; }
+.crew-evidence-screen .correction-person p:last-child { padding-top: 2px; font-size: 13px; }
+.crew-evidence-screen .report-body > section > .manager-report-fields:not(:first-child) { margin-top: 16px; }
+.crew-review { display: grid; min-width: 0; gap: 22px; }
+.crew-review fieldset { min-width: 0; padding: 0; border: 0; }
+.crew-review .mr-report-travel { display: grid; gap: 8px; padding-inline: 2px; }
+.crew-review .mr-section-heading h3 { color: var(--nodu-text); font-size: 16px; }
+.crew-review .mr-section-heading small { color: var(--nodu-text-soft); font-size: 12px; }
+.crew-review .mr-travel { gap: 12px; }
+.crew-review .mr-travel label { flex: 0 1 49%; border-color: var(--report-line); min-height: 38px; }
+.crew-review .mr-travel input { color: var(--nodu-text); font-size: 16px; }
+.crew-review .mr-travel span { font-size: 13px; }
+.crew-report-note, .mr-day-notes label { display: grid; gap: 10px; }
+.crew-report-note { padding-inline: 2px; font-size: 15px; font-weight: 650; }
+.crew-report-note textarea, .manager-report-fields .mr-day-notes textarea {
+  width: 100%; min-height: 66px; padding: 8px 10px; border: 1px solid var(--report-line, #e3dad2);
+  border-radius: 10px; background: var(--nodu-paper); color: var(--nodu-text); font: inherit; font-size: 16px; font-weight: 400;
+}
+.crew-report-note textarea { min-height: 70px; }
+.crew-evidence-screen .correction-next { padding-inline: 6px; font-size: 13px; }
+.crew-review .report-costs { margin-top: 2px; padding-top: 8px; }
+.crew-review .report-price strong { font-size: 28px; }
+.crew-report-note { margin-top: 12px; }
+.crew-review .report-table { border-bottom: 1px solid var(--report-line); }
+.crew-evidence-screen:has(.correction-returned) .correction-person { min-height: 83px; padding-bottom: 0; }
+.crew-evidence-screen .correction-returned { padding: 10px 13px; background: #fff0e1; }
+.crew-evidence-screen .correction-returned h3 { color: #874413; font-size: 15px; line-height: 20px; font-weight: 700; }
+.crew-evidence-screen .correction-returned strong { margin-top: 6px; color: var(--nodu-text-soft); font-size: 11px; line-height: 15px; }
+.crew-evidence-screen .correction-returned p { margin-top: 3px; font-size: 13px; line-height: 17px; }
+.dark .crew-evidence-screen .correction-returned { background: var(--nodu-accent-soft); }
+.dark .crew-evidence-screen .correction-returned h3, .dark .crew-evidence-screen .correction-event { color: var(--nodu-warning-text); }
+.crew-evidence-screen:has(.correction-returned) .mr-day-notes textarea { min-height: 40px; height: 40px; }
+.crew-evidence-screen:has(.correction-returned) .mr-day-notes { gap: 5px; }
+.crew-evidence-screen:has(.correction-returned) .mr-day-meals .mr-meal { border-bottom: 0; min-height: 36px; }
+.crew-evidence-screen:has(.correction-returned) .mr-day-meals .mr-choice { min-width: 128px; justify-content: space-between; }
+.crew-evidence-screen .report-actions { padding-bottom: max(20px, env(safe-area-inset-bottom, 0px)); }
+.crew-evidence-screen:has(.correction-returned) .mr-day-meals { margin-top: -9px; padding-top: 7px; }
+.crew-evidence-screen:has(.correction-returned) .mr-day-meals .mr-section-heading { min-height: 23px; }
+.crew-evidence-screen:has(.correction-returned) .mr-day-meals .mr-allowance { min-height: 21px; }

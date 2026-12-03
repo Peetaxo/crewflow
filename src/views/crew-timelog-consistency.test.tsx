@@ -51,8 +51,8 @@ describe('Crew overview and reports consistency', () => {
     render(<TimelogsView scope="mine" />);
     expect(screen.getByRole('button', { name: 'Všechna období', pressed: true })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Čeká na kontrolu 3' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Schváleno 2' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Fakturováno 1' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Schváleno 3' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Fakturováno/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Zaplaceno 1' })).toBeInTheDocument();
     expect(screen.queryByText('Akce 9')).not.toBeInTheDocument();
   });
@@ -66,10 +66,10 @@ describe('Crew overview and reports consistency', () => {
     expect(screen.getByRole('button', { name: 'Schváleno 0' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Předchozí měsíc výkazů' }));
     expect(screen.getByText('červenec 2026')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Schváleno 1' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Schváleno 2' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Všechna období' }));
     expect(screen.getByRole('button', { name: 'Čeká na kontrolu 3' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Schváleno 2' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Schváleno 3' })).toBeInTheDocument();
   });
 
   it('opens the latest month of the current Crew member and browses earlier months', () => {
@@ -84,9 +84,9 @@ describe('Crew overview and reports consistency', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Předchozí měsíc výkazů' }));
     expect(screen.getByText('Červenec 2026')).toBeInTheDocument();
     fireEvent.change(screen.getByRole('combobox', { name: 'Stav výkazů' }), { target: { value: 'approved' } });
-    expect(screen.getByText('1 výkaz')).toBeInTheDocument();
+    expect(screen.getByText('2 výkazy')).toBeInTheDocument();
     expect(screen.getByText('Akce 7')).toBeInTheDocument();
-    expect(screen.queryByText('Akce 5')).not.toBeInTheDocument();
+    expect(screen.getByText('Akce 5')).toBeInTheDocument();
   });
 
   it('uses the loaded report month when reports arrive after the first render', () => {

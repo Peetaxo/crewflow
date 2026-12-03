@@ -15,11 +15,20 @@ type ReceiptRow = Database['public']['Tables']['receipts']['Row'];
 
 const reportRow = (overrides: Partial<TimelogRow> = {}): TimelogRow => ({
   id: 'report', event_id: 'event', contractor_id: 'person', km: 0, note: '', review_note: '', status: 'draft',
-  crew_disputed_at: null, crew_confirmation_snapshot: null, submitted_at: null, approved_at: null,
+  returned_by_role: null, crew_disputed_at: null, crew_confirmation_snapshot: null, submitted_at: null, approved_at: null,
   created_at: '2026-09-23T10:00:00Z', updated_at: '2026-09-23T12:00:00Z', ...overrides,
 });
 
 describe('supabase mappers', () => {
+  it('hydrates the stored return stage and accepts legacy rows without it', () => {
+    const current = reportRow({ status: 'rejected', returned_by_role: 'crewhead' });
+    expect(mapTimelog(current).returnedByRole).toBe('crewhead');
+    expect(mapTimelog({ ...current, returned_by_role: 'coo' }).returnedByRole).toBe('coo');
+    const legacy = { ...current };
+    delete legacy.returned_by_role;
+    expect(mapTimelog(legacy).returnedByRole).toBeNull();
+  });
+
   it('keeps submission and approval times separate from subsequent edits', () => {
     const row = reportRow({ submitted_at: '2026-09-23T08:00:00Z', approved_at: '2026-09-23T09:00:00Z' });
     expect(mapTimelog(row)).toMatchObject({ submittedAt: row.submitted_at, approvedAt: row.approved_at });
@@ -349,7 +358,7 @@ describe('supabase mappers', () => {
       id: 'timelog-uuid-1',
       event_id: 'event-uuid-1',
       contractor_id: 'profile-uuid-1',
-      crew_disputed_at: null, crew_confirmation_snapshot: null,
+      returned_by_role: null, crew_disputed_at: null, crew_confirmation_snapshot: null,
       km: 0,
       note: null,
       review_note: null,

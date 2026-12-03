@@ -7,13 +7,13 @@ import TimelogEditModal from './TimelogEditModal';
 const state = vi.hoisted(() => ({
   mobile: false, role: 'crew' as Role, timelog: null as Timelog | null,
   event: { id: 1, job: 'JOB-1', name: 'Konference', startDate: '2026-07-13', endDate: '2026-07-13', mealAllowanceEnabled: true } as Event,
-  save: vi.fn(), close: vi.fn(),
+  save: vi.fn(async (report: Timelog) => report), close: vi.fn(), navigate: vi.fn(),
 }));
 vi.mock('../../app/providers/useAuth', () => ({ useAuth: () => ({ currentProfileId: 'actor' }) }));
 vi.mock('../../features/shift-workflows/SharedTimelogEntry', () => ({ default: ({ legacy }: { legacy: React.ReactNode }) => <>{legacy}</> }));
 vi.mock('../../hooks/use-mobile', () => ({ useIsMobile: () => state.mobile }));
 vi.mock('../../context/useAppContext', () => ({
-  useAppContext: () => ({ editingTimelog: state.timelog, setEditingTimelog: state.close, role: state.role }),
+  useAppContext: () => ({ editingTimelog: state.timelog, setEditingTimelog: state.close, role: state.role, setCurrentTab: state.navigate }),
 }));
 vi.mock('../../features/timelogs/services/timelogs.service', () => ({
   getTimelogDependencies: () => ({
@@ -41,7 +41,11 @@ describe('individual evidence from the global editor', () => {
     expect(screen.getByRole('dialog', { name: 'Souhrn výkazu' })).toHaveTextContent('08:00–18:00');
     fireEvent.click(screen.getByRole('button', { name: 'Odeslat ke schválení' }));
     await waitFor(() => expect(state.save).toHaveBeenCalledWith(expect.objectContaining({ status: 'pending_ch' })));
+    expect(await screen.findByText('Výkaz odeslán ke kontrole')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Odeslat ke schválení' })).toBeNull();
+    fireEvent.click(screen.getByText('Zpět na výkazy', { selector: 'button' }));
     expect(state.close).toHaveBeenLastCalledWith(null);
+    expect(state.navigate).toHaveBeenCalledWith('my-timelogs');
   });
 
   it.each([false, true])('keeps manager correction on mobile=%s', mobile => {

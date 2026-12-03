@@ -182,6 +182,12 @@ const crewConfirmedAfterCorrectionTimelogs = [
   {
     ...pendingCrewConfirmationTimelogs[0],
     status: 'pending_ch' as const,
+    crewConfirmationSnapshot: {
+      ...pendingCrewConfirmationTimelogs[0].crewConfirmationSnapshot,
+      confirmedAt: '2026-04-20T13:00:00Z',
+      revisions: [{ before: pendingCrewConfirmationTimelogs[0].crewConfirmationSnapshot.before,
+        after: { days: pendingCrewConfirmationTimelogs[0].days, km: 0, note: '' } }],
+    },
   },
 ];
 const sameEventTimelogs = [
@@ -991,8 +997,11 @@ describe('TimelogsView', () => {
     openPerson();
 
     expect(screen.getByText('Potvrzeno Crew po úpravě')).toBeInTheDocument();
-    expect(screen.getByText('Historie úpravy')).toBeInTheDocument();
-    expect(screen.getByText('20. 4. Čas 09:00–14:00 -> 09:00–15:00')).toBeInTheDocument();
+    const history = screen.getByText('Historie úprav').closest('details')!;
+    expect(history.open).toBe(false);
+    fireEvent.click(screen.getByText('Historie úprav'));
+    expect(history.open).toBe(true);
+    expect(history).toHaveTextContent('Konec14:0015:00');
 
     unmount();
     vi.resetModules();
@@ -1026,7 +1035,7 @@ describe('TimelogsView', () => {
     openPerson();
 
     expect(screen.queryByText('Potvrzeno Crew po úpravě')).not.toBeInTheDocument();
-    expect(screen.queryByText('Historie úpravy')).not.toBeInTheDocument();
+    expect(screen.getByText('Historie úprav').closest('details')?.open).toBe(false);
   });
 
   it('lets crew edit draft and rejected timelogs in Schvalovani', async () => {

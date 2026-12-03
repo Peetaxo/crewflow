@@ -207,7 +207,10 @@ const EventDetailView = ({ backLabel, occurrenceDate }: { backLabel?: string; oc
     timelogs: detail.timelogs,
     reviewSelection: sharedApprovals.reviewSelection,
     identityKey: sharedApprovals.identityKey,
-    onSuccess: loadDetail,
+    onSuccess: (reports, action) => {
+      loadDetail();
+      if ((action === 'ch' || action === 'coo') && reports?.length === 1) setEditingTimelog(reports[0]);
+    },
   });
 
   useEffect(() => {
@@ -919,7 +922,7 @@ const EventDetailView = ({ backLabel, occurrenceDate }: { backLabel?: string; oc
                           <div className="nodu-mobile-event-crew-name">{contractorName}</div>
                           <div className="nodu-mobile-event-management-report-label">
                             <span>Výkaz</span>
-                            <StatusBadge status={timelog.status} />
+                            <StatusBadge status={timelog.status} isCrewOwner={isCrewRole && Boolean(currentProfileId) && timelog.contractorProfileId === currentProfileId} />
                           </div>
                           {approverName && (
                             <div className="nodu-mobile-event-management-note">Schvaluje: {approverName}</div>
@@ -1751,7 +1754,7 @@ const EventDetailView = ({ backLabel, occurrenceDate }: { backLabel?: string; oc
                                   <div className="av h-8 w-8 text-[10px]" style={{ backgroundColor: contractor?.bg ?? '#f3f4f6', color: contractor?.fg ?? '#6b7280' }}>{contractor?.ii ?? '?'}</div>
                                   <div>
                                     <div className="text-sm font-semibold text-[color:var(--nodu-text)]">{contractor?.name ?? 'Neznamy clen crew'}</div>
-                                    <StatusBadge status={timelog.status} />
+                                    <StatusBadge status={timelog.status} isCrewOwner={isCrewRole && Boolean(currentProfileId) && timelog.contractorProfileId === currentProfileId} />
                                     {approverName && (
                                       <div className="mt-1 text-xs font-medium text-[color:var(--nodu-text-soft)]">Schvaluje: {approverName}</div>
                                     )}

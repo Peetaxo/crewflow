@@ -9,7 +9,7 @@ import TimelogEvidenceSection from '../../shift-workflows/TimelogEvidenceSection
 import { assertTimelogComplete } from '../services/timelog-validation';
 import type { ManagerReportPage } from './ManagerReportFields';
 import { ManagerCorrectionShell } from './ManagerCorrectionShell';
-import { CorrectionPreview, TimelogCorrectionNotice } from './TimelogCorrectionNotice';
+import { CorrectionPreview } from './TimelogCorrectionNotice';
 
 type Props = {
   original: Timelog;
@@ -31,6 +31,8 @@ export function SingleCorrectionDialog({ original, draft, event, contractor, rol
   const [page, setPage] = useState<ManagerReportPage>('editor');
   const [reviewing, setReviewing] = useState(false);
   const [discard, setDiscard] = useState(false);
+  const [reasonEdited, setReasonEdited] = useState(false);
+  const reason = reasonEdited ? draft.reviewNote ?? '' : '';
   const [validationError, setValidationError] = useState('');
   const review = () => {
     try {
@@ -59,24 +61,23 @@ export function SingleCorrectionDialog({ original, draft, event, contractor, rol
           if (trigger) { e.preventDefault(); trigger.focus({ preventScroll: true }); }
         }}>
         <ManagerCorrectionShell role={role} event={event} contractor={contractor} timelog={draft} page={page}
-          reviewing={reviewing} busy={busy} onBack={back} onPrimary={reviewing ? onSubmit : review}
-          primaryDisabled={reviewing && !draft.reviewNote?.trim()}>
+          reviewing={reviewing} revised={Boolean(original.crewDisputedAt)} busy={busy} onBack={back} onPrimary={reviewing ? onSubmit : review}
+          primaryDisabled={reviewing && !reason.trim()}>
           {feedback}
           {validationError && <p role="alert" tabIndex={-1} className="rounded-xl bg-[var(--nodu-error-bg)] p-3 text-sm text-[var(--nodu-error-text)]"
             ref={node => node?.focus()}>{validationError}</p>}
-          <TimelogCorrectionNotice report={original} />
           <div hidden={reviewing}>
             <TimelogEvidenceSection timelog={draft} originalReport={original} event={event} contractor={contractor} role={role}
               actorProfileId={actorProfileId} editorSessionKey={String(original.supabaseId ?? original.id)} busy={busy}
               readOnly={false} managerPage={page} onManagerPageChange={setPage} showReviewNoteEditor={false} onChange={value => { setValidationError(''); onChange(value); }} />
           </div>
-          {reviewing && <CorrectionPreview before={original} after={draft} />}
-          {(reviewing || page === 'costs') && <label className="correction-reason">
-            Důvod změny pro crew
-            <Textarea required aria-label="Poznámka pro Crew" value={draft.reviewNote ?? ''} disabled={busy}
-              onChange={e => onChange({ ...draft, reviewNote: e.target.value })} />
+          {reviewing && <CorrectionPreview before={original} after={draft} event={event} rate={contractor.hasKnownRate === false ? undefined : contractor.rate} />}
+          {reviewing && <label className="correction-reason correction-manager-reason">
+            <span>Důvod změn pro Crew<small>Povinné</small></span>
+            <Textarea required aria-label="Poznámka pro Crew" value={reason} disabled={busy}
+              onChange={e => { setReasonEdited(true); onChange({ ...draft, reviewNote: e.target.value }); }} />
           </label>}
-          {reviewing && <p className="correction-next">Po potvrzení crew se výkaz vrátí {role === 'coo' ? 'ke schválení COO' : 'ke kontrole CH'}.</p>}
+          {reviewing && <p className="correction-next">Po potvrzení Crew se výkaz vrátí {role === 'coo' ? 'ke schválení COO' : 'ke kontrole CH'}.</p>}
         </ManagerCorrectionShell>
         <AlertDialog.Root open={discard} onOpenChange={setDiscard}>
           <AlertDialog.Portal>

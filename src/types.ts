@@ -190,13 +190,20 @@ export interface TimelogDay {
   note?: string;
 }
 
+export interface TimelogRevisionValues {
+  days: TimelogDay[];
+  km: number;
+  note: string;
+}
+
 export interface TimelogChangeSnapshot {
   changedAt: string;
-  before: {
-    days: TimelogDay[];
-    km: number;
-    note: string;
-  };
+  before: TimelogRevisionValues;
+  previousProposal?: TimelogRevisionValues;
+  reason?: string;
+  disputeReason?: string;
+  revisions?: { before: TimelogRevisionValues; after: TimelogRevisionValues }[];
+  confirmedAt?: string;
 }
 
 /** Vykaz prace (timelog) */
@@ -218,6 +225,7 @@ export interface Timelog {
   km: number;
   note: string;
   reviewNote?: string;
+  returnedByRole?: 'crewhead' | 'coo' | null;
   crewDisputedAt?: string | null;
   status: TimelogStatus;
   crewConfirmationSnapshot?: TimelogChangeSnapshot | null;

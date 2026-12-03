@@ -1,12 +1,12 @@
 .manager-report-fields {
   --mr-soft: #f6f4f2;
   --mr-nav: #faf7f3;
-  --mr-line: #e7e2dd;
+  --mr-line: #e3dad2;
   --mr-peach: #fff0e2;
-  --mr-brown: #854511;
+  --mr-brown: #874515;
   display: grid;
   min-width: 0;
-  gap: 11px;
+  gap: 15px;
   margin: 0;
   padding: 0;
   border: 0;
@@ -30,7 +30,7 @@
 .manager-report-fields button:disabled { opacity: .4; }
 .manager-report-fields small { color: var(--nodu-text-soft); font-size: 11px; }
 .manager-report-fields strong { font-weight: 600; }
-.mr-back, .mr-choice, .mr-remove, .mr-add, .mr-day-nav button, .mr-links strong,
+.mr-back, .mr-choice, .mr-remove, .mr-add, .mr-day-nav button,
 .mr-travel label, .mr-crew-note h4 { display: inline-flex; align-items: center; }
 .mr-back, .mr-add { gap: 7px; }
 .mr-back { justify-self: start; min-height: 40px; color: var(--nodu-text-soft); font-size: 13px; }
@@ -59,7 +59,7 @@
 .mr-day-current { gap: 6px; }
 .mr-day-current strong { color: var(--nodu-text); font-size: 15px; }
 .mr-segments { display: grid; min-width: 0; gap: 6px; }
-.mr-section-heading, .mr-allowance, .mr-meal, .mr-links button {
+.mr-section-heading, .mr-allowance, .mr-meal {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -153,11 +153,6 @@
   font-weight: 600;
 }
 .mr-original-hint { border-radius: 8px; background: var(--mr-peach); color: var(--mr-brown); padding: 6px 9px; font-size: 12px; }
-.mr-links button { width: 100%; text-align: left; }
-.mr-links button:first-child { min-height: 39px; border-bottom: 1px solid var(--mr-line); font-size: 13px; font-weight: 600; }
-.mr-links button:last-child { min-height: 29px; color: var(--nodu-text-soft); font-size: 12px; }
-.mr-links button svg { color: var(--nodu-text-soft); }
-.mr-links strong { gap: 5px; color: var(--nodu-text); font-size: 13px; }
 .mr-day-list { display: grid; gap: 1px; }
 .mr-day-list button {
   position: relative;
@@ -200,7 +195,54 @@
   .mr-day-list button { gap: 6px; }
 }
 
-.mr-crew-notes, .mr-crew-notes label { display: grid; gap: 5px; }
-.mr-crew-notes label { color: var(--nodu-text-soft); font-size: 12px; }
-.mr-crew-notes label + label { margin-top: 5px; }
-.mr-crew-notes textarea { min-height: 50px; border: 1px solid var(--mr-line); border-radius: 9px; padding: 7px 9px; color: var(--nodu-text); background: var(--nodu-paper); font-size: 16px; }
+
+.manager-report-fields .mr-eyebrow { font-family: inherit; font-size: 10px; color: var(--mr-brown); }
+.mr-day-nav { background: var(--nodu-paper); }
+.mr-day-current > svg:first-child { color: var(--mr-brown); }
+.mr-day-current strong { font-size: 14px; }
+.mr-segments { gap: 10px; }
+.mr-section-heading { padding-inline: 2px; }
+.mr-section-heading h3 { font-size: 17px; }
+.mr-section-heading small { font-size: 12px; }
+.mr-segment {
+  min-height: 94px; padding: 8px 13px 13px; gap: 9px;
+  border: 0; border-block: 1px solid var(--mr-line); border-radius: 0;
+}
+.mr-segment-toolbar { gap: 12px; }
+.mr-choice { min-height: 26px; padding-inline: 9px; font-size: 12px; }
+.mr-choice[data-phase=instal] { color: #275381; background: #e5effb; }
+.mr-choice[data-phase=provoz] { color: #236546; background: #e4f3ea; }
+.mr-choice[data-phase=deinstal] { color: #874413; background: #fff0e1; }
+.mr-choice[data-phase=pripravy] { color: #555160; background: #efedf4; }
+.mr-times { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(58px, auto); gap: 8px; }
+.mr-times label { min-height: 35px; border-radius: 8px; background: var(--mr-nav); }
+.mr-times label input, .mr-touch-time { font-size: 14px; }
+.mr-times > strong { text-align: center; font-size: 13px; }
+.mr-segments .mr-add { min-height: 42px; border-color: transparent; background: transparent; color: var(--mr-brown); font-size: 13px; }
+.mr-day-meals, .mr-locked-day, .mr-manager-travel {
+  margin-inline: 2px; border-top: 1px solid var(--mr-line); padding-top: 10px;
+}
+.mr-day-meals .mr-section-heading { padding-inline: 0; }
+.mr-day-meals .mr-section-heading h3 { font-size: 16px; }
+.mr-day-meals .mr-meal { min-height: 40px; }
+.mr-day-meals .mr-choice { min-height: 29px; background: var(--mr-nav); color: var(--nodu-text); }
+.mr-day-notes { display: grid; gap: 9px; margin: 0 2px; }
+.mr-day-notes h3 { font-size: 15px; font-weight: 650; }
+.mr-day-notes label > span { color: var(--nodu-text-soft); font-size: 12px; }
+.mr-locked-day { display: grid; gap: 8px; padding-top: 15px; font-size: 13px; }
+.mr-locked-day h4, .mr-crew-note h4 { display: flex; align-items: center; gap: 6px; color: var(--nodu-text); font-size: 13px; font-weight: 650; }
+.mr-locked-day p, .mr-crew-note p { color: var(--nodu-text-soft); white-space: pre-wrap; overflow-wrap: anywhere; }
+.mr-manager-travel .mr-travel { gap: 8px; margin-top: 6px; }
+.mr-manager-travel .mr-travel label { flex: 0 1 100px; }
+.mr-manager-travel strong { font-size: 13px; }
+.mr-manager-travel .mr-travel > strong:last-child { margin-left: auto; }
+@media (pointer: coarse) {
+  .mr-times label input, .mr-travel input { font-size: 16px; }
+}
+.mr-day-meals { margin-top: -6px; }
+@media (max-width: 360px) {
+  .mr-times { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 5px; }
+}
+.mr-day-meals[data-compact] { display: flex; justify-content: space-between; align-items: center; }
+.mr-day-meals[data-compact] .mr-meal { border: 0; }
+.mr-day-meals[data-compact] .mr-choice { color: var(--mr-brown); background: transparent; }

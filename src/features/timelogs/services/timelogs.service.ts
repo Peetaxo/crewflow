@@ -1,3 +1,5 @@
+import { returnRoleAfterTransition } from './timelog-status-labels';
+import { recordTimelogCorrection, returnedTimelogSnapshot } from './timelog-confirmation-snapshot';
 import { readCompleteRows } from '../../../lib/read-complete-rows';
 import { appDataSource } from '../../../lib/app-config';
 import { getLocalAppState, subscribeToLocalAppState, updateLocalAppState } from '../../../lib/app-data';
@@ -533,6 +535,7 @@ const persistSupabaseTimelogStatus = async (
         .sort((left, right) => left.id.localeCompare(right.id)),
       expectedStatus,
       nextStatus,
+      ...(nextStatus === 'rejected' && options.note ? { returnReason: options.note.trim() } : {}),
     });
     assertCurrent();
     const resultsById = new Map(results.map((result) => [result.id, result]));
@@ -549,6 +552,7 @@ const persistSupabaseTimelogStatus = async (
         localId,
         rowId: result.id,
         status: result.status,
+        returnedByRole: returnRoleAfterTransition(timelog, result.status),
         updatedAt: result.updated_at,
       };
     });
@@ -566,6 +570,8 @@ const persistSupabaseTimelogStatus = async (
         const updatedTimelog = {
           ...timelog,
           status: persistedTarget.status,
+          returnedByRole: persistedTarget.returnedByRole,
+          ...(persistedTarget.status === 'rejected' ? { reviewNote: options.note?.trim(), crewDisputedAt: null, crewConfirmationSnapshot: returnedTimelogSnapshot(timelog.crewConfirmationSnapshot) } : {}),
           updatedAt: persistedTarget.updatedAt,
         };
         updatedTimelogs.push(updatedTimelog);
@@ -952,8 +958,10 @@ const updateLocalApprovalAction = async (
     updatedById.set(timelog.id, {
       ...timelog,
       status: isApproved ? 'approved' : 'rejected',
+      returnedByRole: isApproved ? null : 'coo',
       approvedAt: isApproved ? now : undefined,
       reviewNote: isApproved ? undefined : note,
+      crewConfirmationSnapshot: isApproved ? timelog.crewConfirmationSnapshot : returnedTimelogSnapshot(timelog.crewConfirmationSnapshot),
       crewDisputedAt: null,
       updatedAt: now,
       approvals: (timelog.approvals ?? []).map((approval) => (
@@ -1015,8 +1023,12 @@ const updateTimelogStatusesTo = async (
       ...snapshot,
       timelogs: (snapshot.timelogs ?? []).map((timelog) => {
         if (!ids.includes(timelog.id)) return timelog;
-        const updatedTimelog = { ...timelog, status: nextStatus };
-        if (nextStatus === 'rejected') updatedTimelog.crewDisputedAt = null;
+        const updatedTimelog = { ...timelog, status: nextStatus, returnedByRole: returnRoleAfterTransition(timelog, nextStatus) };
+        if (nextStatus === 'rejected') {
+          updatedTimelog.crewDisputedAt = null;
+          updatedTimelog.reviewNote = options.note?.trim();
+          updatedTimelog.crewConfirmationSnapshot = returnedTimelogSnapshot(timelog.crewConfirmationSnapshot);
+        }
         if (nextStatus === 'pending_ch') updatedTimelog.submittedAt = new Date().toISOString();
         if (nextStatus === 'approved' && timelog.status === 'pending_coo') updatedTimelog.approvedAt = new Date().toISOString();
         updatedTimelogs.push(updatedTimelog);
@@ -1059,6 +1071,10 @@ export const updateTimelogStatuses = async (
       const updated: Timelog = { ...current,
         status: getActiveTimelogApproval(current)?.status === 'pending' ? 'pending_coo' : 'pending_ch',
         crewDisputedAt: action === 'dispute' ? new Date().toISOString() : null,
+        crewConfirmationSnapshot: current.crewConfirmationSnapshot && {
+          ...current.crewConfirmationSnapshot,
+          ...(action === 'dispute' ? { reason: current.reviewNote ?? '', disputeReason: reason } : { confirmedAt: new Date().toISOString() }),
+        },
         reviewNote: action === 'dispute' ? [current.reviewNote, 'Crew: ' + reason].filter(Boolean).join('\n') : current.reviewNote,
         updatedAt: new Date().toISOString(),
       };
@@ -1192,6 +1208,7 @@ export const createTimelog = async (
     assertCurrent();
     const normalizedTimelog: Timelog = {
       ...timelog,
+      returnedByRole: null,
       id: Math.max(0, ...(getLocalAppState().timelogs ?? []).map((item) => item.id)) + 1,
       days: normalizedDays,
     };
@@ -1474,6 +1491,7 @@ export const saveTimelog = async (updated: Timelog): Promise<Timelog> => {
 
     let persistedTimelog: Timelog = {
       ...normalizedTimelog,
+      returnedByRole: returnRoleAfterTransition(currentTimelog, normalizedTimelog.status),
       id: currentTimelog.id,
       eid: currentTimelog.eid,
       supabaseId: currentTimelog.supabaseId,
@@ -1504,9 +1522,11 @@ export const saveTimelog = async (updated: Timelog): Promise<Timelog> => {
           || JSON.stringify(annotatedDays(currentTimelog.days)) !== JSON.stringify(annotatedDays(persistedTimelog.days))) {
           throw new Error('Původní poznámku crew nelze změnit.');
         }
-        persistedTimelog.crewConfirmationSnapshot = { changedAt: new Date().toISOString(),
-          before: { days: structuredClone(currentTimelog.days), km: currentTimelog.km, note: currentTimelog.note } };
+        persistedTimelog.crewConfirmationSnapshot = recordTimelogCorrection(currentTimelog, persistedTimelog, new Date().toISOString(), reason);
       } else {
+        if (currentTimelog.crewConfirmationSnapshot) {
+          persistedTimelog.crewConfirmationSnapshot = { ...currentTimelog.crewConfirmationSnapshot, confirmedAt: new Date().toISOString() };
+        }
         persistedTimelog.status = getActiveTimelogApproval(currentTimelog)?.status === 'pending' ? 'pending_coo' : 'pending_ch';
       }
       persistedTimelog.crewDisputedAt = null;

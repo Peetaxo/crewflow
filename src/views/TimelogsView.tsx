@@ -196,7 +196,7 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
   const waitingCount = searchQuery.trim() ? sharedApprovals.inboxFor(permittedReports).count : inbox.count;
   const visibleTimelogs = showingInbox ? baseTimelogs : timelogFilter === 'all'
     ? periodTimelogs
-    : periodTimelogs.filter((timelog) => timelog.status === timelogFilter);
+    : periodTimelogs.filter((timelog) => timelog.status === timelogFilter || (timelogFilter === 'approved' && timelog.status === 'invoiced'));
   const crewListMode: CrewTimelogListMode | undefined = mobileCrewMine ? showingInbox ? 'inbox' : 'history' : undefined;
   const filteringCrewInbox = crewListMode === 'inbox' && crewInboxStatus !== 'all';
   const filtered = showingInbox
@@ -256,8 +256,7 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
       pending_crew_confirmation: periodTimelogs.filter((timelog) => timelog.status === 'pending_crew_confirmation').length,
       pending_ch: periodTimelogs.filter((timelog) => timelog.status === 'pending_ch').length,
       pending_coo: periodTimelogs.filter((timelog) => timelog.status === 'pending_coo').length,
-      approved: periodTimelogs.filter((timelog) => timelog.status === 'approved').length,
-      invoiced: periodTimelogs.filter((timelog) => timelog.status === 'invoiced').length,
+      approved: periodTimelogs.filter((timelog) => timelog.status === 'approved' || timelog.status === 'invoiced').length,
       paid: periodTimelogs.filter((timelog) => timelog.status === 'paid').length,
       rejected: periodTimelogs.filter((timelog) => timelog.status === 'rejected').length,
     };
@@ -269,7 +268,6 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
       { id: 'pending_ch', label: 'Čeká na kontrolu', count: counts.pending_ch },
       { id: 'pending_coo', label: 'Čeká COO', count: counts.pending_coo },
       { id: 'approved', label: 'Schváleno', count: counts.approved },
-      { id: 'invoiced', label: 'Fakturováno', count: counts.invoiced },
       { id: 'paid', label: 'Zaplaceno', count: counts.paid },
       { id: 'rejected', label: 'Vráceno', count: counts.rejected },
     ];
@@ -336,6 +334,9 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
     timelogs: baseTimelogs,
     reviewSelection: sharedApprovals.reviewSelection,
     identityKey: sharedApprovals.identityKey,
+    onSuccess: (reports, action) => {
+      if ((action === 'ch' || action === 'coo') && reports?.length === 1) setEditingTimelog(reports[0]);
+    },
   });
   const { dialog: timelogActionDialog, execute: executeTimelogAction, isPending: isTimelogActionPending } = timelogActions;
 
@@ -408,35 +409,6 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
       </div>
     );
   };
-
-  const shouldShowCrewConfirmedCorrection = (timelog: typeof filtered[number], changeSummary: string[]) => (
-    role === 'crewhead'
-    && timelog.status === 'pending_ch'
-    && changeSummary.length > 0
-  );
-
-  const renderCrewConfirmedCorrectionNotice = (changeSummary: string[]) => (
-    <div className="mb-3 rounded-[18px] border border-[color:rgb(var(--nodu-accent-rgb)/0.22)] bg-[color:rgb(var(--nodu-accent-rgb)/0.06)] p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[color:var(--nodu-accent)]">
-          Historie úpravy
-        </div>
-        <div className="rounded-full bg-[color:rgb(var(--nodu-accent-rgb)/0.12)] px-2 py-0.5 text-[11px] font-semibold text-[color:var(--nodu-accent)]">
-          Potvrzeno Crew po úpravě
-        </div>
-      </div>
-      <div className="mt-2 space-y-1 text-xs font-medium text-[color:var(--nodu-text)]">
-        {changeSummary.slice(0, 2).map((change) => (
-          <div key={change}>{change}</div>
-        ))}
-        {changeSummary.length > 2 && (
-          <div className="text-[color:var(--nodu-text-soft)]">
-            + {changeSummary.length - 2} další změny v detailu
-          </div>
-        )}
-      </div>
-    </div>
-  );
 
   const renderRowActions = (timelog: typeof filtered[number]) => (
     <div className="flex flex-wrap items-center gap-2 [&:empty]:hidden [&_button]:min-h-11">
@@ -518,15 +490,14 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
     }
   };
 
-  const renderReview = (report: Timelog, event: Event) => {
+  const renderReview = (report: Timelog, event: Event, close: () => void) => {
     const rounds = sharedApprovals.groupsFor([report]).rounds;
     if (rounds.length) return <div className="report-scroll"><div className="report-body">
       {sharedApprovals.cards([report], rounds)}
     </div></div>;
     const person = findContractor(report.contractorProfileId);
     const actionable = canActOn(report) && (!mobileApprovals || mobileListReady);
-    const changes = buildTimelogChangeSummary(report);
-    return <TimelogReviewDetails person={person?.name ?? 'Člen crew'} report={report} event={event} role={role} busy={isTimelogActionPending}
+    return <TimelogReviewDetails onClose={close} person={person?.name ?? 'Člen crew'} report={report} event={event} role={role} busy={isTimelogActionPending}
       canReadCrewNote={Boolean(currentProfileId && (getActiveTimelogApproval(report)?.approverProfileId === currentProfileId
         || getActiveTimelogApproval(report)?.approverProfileId === approvalProfileId))}
       rate={person?.hasKnownRate === false ? undefined : person?.rate}
@@ -534,7 +505,6 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
       onReturn={actionable ? () => handleTimelogAction(report.id, 'rej') : undefined}
       onApprove={actionable && !report.crewDisputedAt ? () => handleTimelogAction(report.id, role === 'crewhead' ? 'ch' : 'coo') : undefined}>
       {renderApprovalAssignee(report, event)}
-      {shouldShowCrewConfirmedCorrection(report, changes) && renderCrewConfirmedCorrectionNotice(changes)}
       {renderReturnedReview(report)}
     </TimelogReviewDetails>;
   };
@@ -565,7 +535,7 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
           {changes.length > 2 && <div>+ {changes.length - 2} další změny v detailu</div>}
         </div>
       </div>}
-      {shouldShowCrewConfirmedCorrection(timelog, changes) && renderCrewConfirmedCorrectionNotice(changes)}
+      {role === 'crewhead' && timelog.status === 'pending_ch' && timelog.crewConfirmationSnapshot?.confirmedAt && <p className="text-xs font-semibold">Potvrzeno Crew po úpravě</p>}
       {timelog.status === 'rejected' && !timelog.reviewNote?.trim() && isCrewMineScope && <div className="mt-2 rounded-xl bg-[color:var(--nodu-error-bg)] p-2 text-xs text-[color:var(--nodu-error-text)]"><div className="space-y-1"><div className="font-semibold">Důvod vrácení</div><p>Uprav výkaz a odešli ho znovu ke kontrole.</p></div></div>}
       {renderReturnedReview(timelog)}
       <details className="group/days mt-2 border-t border-[color:var(--nodu-border)]">
@@ -592,7 +562,7 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
         nameControl: scope === 'all' && !isCrew && !withinEvent && event ? <PersonReviewTrigger
           key={JSON.stringify([scopeKey, timelog.supabaseId ?? timelog.id, event.supabaseId ?? event.id, timelog.contractorProfileId, timelog.status])}
           person={name} role={role} event={event} busy={isTimelogActionPending} openRound={() => openRound(timelog)}
-          renderReview={() => renderReview(timelog, event)} /> : undefined }}
+          renderReview={close => renderReview(timelog, event, close)} /> : undefined }}
       status={<StatusBadge status={timelog.status} label={getTimelogStatusLabel(timelog.status, isCrewMineScope)} />}
       hours={hours} amount={amount}
       entries={[{ id: String(timelog.id), name: withinEvent ? undefined : title,
@@ -844,7 +814,7 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
                     {actionLabel(legacyIds.length)}</Button>} />}
                 exportAction={renderExport(group.event, mobileApprovals)}
                 onOpenReview={openRound} reviewBusy={isTimelogActionPending}
-                renderReview={report => renderReview(report, group.event)} />;
+                renderReview={(report, close) => renderReview(report, group.event, close)} />;
             }
             const totalHours = group.timelogs.reduce((sum, timelog) => sum + calculateTotalHours(timelog.days), 0);
             const totalAmount = group.timelogs.reduce((sum, timelog) => {
@@ -908,7 +878,7 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
                   <span><strong className="block text-sm">{name}</strong><span className="text-xs text-[var(--nodu-text-soft)]"><StatusBadge status={report.status} /> · {timelogPeriod(report)}</span>
                     {report.crewDisputedAt && <small className="block font-semibold text-[var(--nodu-warning-text)]">Nesouhlas crew</small>}</span></span>
                   <span className="flex items-center gap-2 text-sm">{displayTimelogHours(calculateTotalHours(report.days))}<ChevronRight size={15} /></span></>}
-                renderReview={() => renderReview(report, group.event)} />;
+                renderReview={close => renderReview(report, group.event, close)} />;
             })}</div>
           </section>)}
           {empty && <p className="p-6 text-center text-sm">{emptyMessage}</p>}

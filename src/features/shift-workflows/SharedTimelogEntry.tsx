@@ -2,6 +2,8 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useAppContext } from '../../context/useAppContext';
 import { Button } from '../../components/ui/button';
+import { Skeleton } from '../../components/ui/skeleton';
+import { useApprovalBackSwipe } from '../../hooks/useApprovalBackSwipe';
 import type { Timelog } from '../../types';
 import { localShiftWorkflowId } from './shift-workflows.local';
 import { useShiftWorkflows } from './useShiftWorkflows';
@@ -11,6 +13,7 @@ import { createShiftEvidenceSession, type ShiftEvidenceSession } from './shift-e
 import { refreshShiftEvidence, writeShiftEvidenceBatch } from './shift-evidence-write';
 import SharedTimelogEditor from './SharedTimelogEditor';
 import { NewCrewEvidenceDialog } from '../timelogs/components/NewCrewEvidenceDialog';
+import { ReportEditorFrame } from '../timelogs/components/ReportEditorFrame';
 
 function EvidenceSessionHost(props: { data: ShiftEvidenceData; workflows: ReturnType<typeof useShiftWorkflows>;
   signal: AbortSignal; onClose: () => void; onReload: () => void; sessionKey: string; fromMyReports: boolean; initialDate?: string; reviewDraft?: boolean }) {
@@ -46,6 +49,7 @@ function EvidenceLoadSession({ workflows, opened, onClose, legacy, fromMyReports
   const initial = useRef({ workflows, opened, fromMyReports });
   const reviewDraft = useRef(false);
   const { setEditingTimelog } = useAppContext();
+  const swipe = useApprovalBackSwipe<HTMLDivElement>(onClose);
   const [state, setState] = useState<{ data: ShiftEvidenceData; signal: AbortSignal; key: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const lifetime = useRef<AbortController | null>(null);
@@ -90,12 +94,19 @@ function EvidenceLoadSession({ workflows, opened, onClose, legacy, fromMyReports
   if (state) return <EvidenceSessionHost key={state.key} data={state.data} signal={state.signal} workflows={workflows}
     onClose={onClose} onReload={() => { void load(); }} initialDate={initialDate} reviewDraft={reviewDraft.current} fromMyReports={fromMyReports} sessionKey={`${workflows.scopeKey}:${state.key}`} />;
   return <Dialog.Root open onOpenChange={open => { if (!open) onClose(); }}><Dialog.Portal>
-    <Dialog.Overlay className="fixed inset-0 z-[92] bg-black/40" />
-    <Dialog.Content aria-describedby={undefined} className="fixed left-1/2 top-1/2 z-[93] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 space-y-4 rounded-2xl bg-[rgb(var(--nodu-paper-rgb))] p-6 text-[var(--nodu-text)]"
-      onCloseAutoFocus={e => e.preventDefault()}>
-      <Dialog.Title className="sr-only">Načítání evidence</Dialog.Title>
-      {error ? <><p role="alert">{error}</p><Button onClick={() => { void load(); }}>Zkusit načíst znovu</Button></> : <p role="status">Načítání společné evidence…</p>}
-      <Button variant="outline" onClick={onClose}>Zavřít</Button>
+    <Dialog.Overlay className="fixed inset-0 z-[90] bg-black/40" />
+    <Dialog.Content ref={swipe} data-approval-report className="report-screen" aria-describedby={undefined}
+      onOpenAutoFocus={e => e.preventDefault()} onCloseAutoFocus={e => e.preventDefault()}>
+      <ReportEditorFrame title="Výkaz" role={workflows.scope.role} backLabel="Zavřít výkaz" onBack={onClose}>
+        {error ? <>
+          <p role="alert">{error}</p>
+          <Button className="self-start" onClick={() => { void load(); }}>Zkusit načíst znovu</Button>
+        </> : <div role="status" className="space-y-3">
+          <span className="sr-only">Načítání výkazu…</span>
+          <Skeleton aria-hidden="true" className="h-6 w-2/5 motion-reduce:animate-none" />
+          <Skeleton aria-hidden="true" className="h-20 w-full motion-reduce:animate-none" />
+        </div>}
+      </ReportEditorFrame>
     </Dialog.Content>
   </Dialog.Portal></Dialog.Root>;
 }

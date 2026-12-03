@@ -4,10 +4,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import SharedTimelogEntry from './SharedTimelogEntry';
 import type { ShiftEvidenceData } from './shift-evidence-loader';
 import type { ShiftWorkflowScope } from './shift-workflows.contract';
-const mocks = vi.hoisted(() => ({ load: vi.fn(), write: vi.fn(), refresh: vi.fn(), close: vi.fn(), create: vi.fn(), date: undefined as string | undefined, reload: vi.fn(), ready: true,
+const mocks = vi.hoisted(() => ({ load: vi.fn(), write: vi.fn(), refresh: vi.fn(), close: vi.fn(), create: vi.fn(), date: undefined as string | undefined, reload: vi.fn(), ready: true, currentTab: 'events',
   scope: { source: 'supabase', role: 'crew', profileId: '00000000-0000-4000-8000-000000000003', userId: '00000000-0000-4000-8000-000000000004' } as ShiftWorkflowScope,
   opened: null as ShiftEvidenceData['context']['timelogs'][number] | null }));
-vi.mock('../../context/useAppContext', () => ({ useAppContext: () => ({ editingTimelog: mocks.opened, editingTimelogDate: mocks.date, setEditingTimelog: mocks.close }) }));
+vi.mock('../../context/useAppContext', () => ({ useAppContext: () => ({ editingTimelog: mocks.opened, editingTimelogDate: mocks.date, setEditingTimelog: mocks.close, currentTab: mocks.currentTab }) }));
 vi.mock('../timelogs/services/timelogs.service', () => ({ createTimelog: mocks.create }));
 vi.mock('./useShiftWorkflows', () => ({ useShiftWorkflows: () => ({ ready: mocks.ready, scope: mocks.scope, scopeKey: JSON.stringify(mocks.scope), reload: mocks.reload }) }));
 vi.mock('./shift-evidence-loader', () => ({ loadShiftEvidenceData: mocks.load }));
@@ -19,7 +19,7 @@ const value = (): ShiftEvidenceData => ({ legacy: false, contractor: { name: 'Cu
     timelogs: [{ id: 21, supabaseId: id(21), eid: 31, eventSupabaseId: id(31), contractorProfileId: id(3), status: 'draft', note: '', km: 0,
       updatedAt: '2026-09-29T10:00:00Z', days: [{ id: id(121), d: '2026-09-29', f: '08:00', t: '10:00', type: 'pripravy' }] }] } });
 describe('global shared evidence entry', () => {
-  beforeEach(() => { vi.clearAllMocks(); mocks.ready = true; mocks.date = undefined; mocks.scope = { source: 'supabase', role: 'crew', profileId: id(3), userId: id(4) };
+  beforeEach(() => { vi.clearAllMocks(); mocks.ready = true; mocks.date = undefined; mocks.currentTab = 'events'; mocks.scope = { source: 'supabase', role: 'crew', profileId: id(3), userId: id(4) };
     mocks.opened = value().context.timelogs[0]; mocks.load.mockResolvedValue(value()); mocks.write.mockRejectedValue(new Error('offline')); mocks.refresh.mockResolvedValue(undefined); });
   it('opens the requested day without writing the existing draft', async () => {
     const data = value();
@@ -94,6 +94,18 @@ describe('global shared evidence entry', () => {
     expect(dialog.previousElementSibling).toHaveClass('z-[90]');
     fireEvent.click(screen.getByRole('button', { name: 'Zavřít evidenci' }));
     expect(mocks.close).toHaveBeenCalledWith(null);
+  });
+  it('opens the report screen directly from My reports while checking linked shifts', async () => {
+    mocks.currentTab = 'my-timelogs';
+    let finish!: (data: ShiftEvidenceData) => void;
+    mocks.load.mockReturnValueOnce(new Promise<ShiftEvidenceData>(resolve => { finish = resolve; }));
+    render(<SharedTimelogEntry legacy={<div>Old editor</div>} />);
+    expect(screen.getByRole('dialog')).toHaveClass('report-screen');
+    expect(screen.getByRole('button', { name: 'Zavřít výkaz' })).toBeEnabled();
+    expect(screen.queryByText(/společné evidence/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Od')).not.toBeInTheDocument();
+    await act(async () => { finish(value()); });
+    expect(screen.getByLabelText('Od')).toHaveValue('08:00');
   });
   it('masks immediately while identity is switching and rejects its old load result', async () => {
     let finish!: (value: ShiftEvidenceData) => void; mocks.load.mockReturnValueOnce(new Promise((r) => { finish = r; }));

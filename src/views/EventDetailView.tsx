@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, CalendarDays, ChevronDown, ChevronRight, Clock, Copy, Flag, Pencil, FileText, MapPin, Phone, Receipt, Shirt, Trash2, User, Users, X } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, CalendarDays, ChevronDown, ChevronRight, Clock, Copy, Flag, Pencil, FileText, MapPin, Navigation, Phone, Receipt, Shirt, Trash2, User, Users, X } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import { useAppContext } from '../context/useAppContext';
@@ -35,7 +35,7 @@ import {
   updateEventApplicationStatus,
   withdrawEventApplication,
 } from '../features/events/services/events.service';
-import { buildGoogleMapsSearchUrl, getEventAddressLabel } from '../features/events/services/event-location.service';
+import { buildGoogleMapsDirectionsUrl, getEventAddressLabel } from '../features/events/services/event-location.service';
 import { useInvoiceApprovalsQuery } from '../features/invoices/queries/useInvoiceApprovalsQuery';
 import { getEventApprovalDocuments } from '../features/invoices/services/invoice-approval-sync.service';
 import { subscribeToTimelogChanges, type TimelogAction } from '../features/timelogs/services/timelogs.service';
@@ -766,7 +766,7 @@ const EventDetailView = ({ backLabel, occurrenceDate }: { backLabel?: string; oc
           : eventStatus === 'full' ? 'Obsazeno' : eventStatus === 'past' ? 'Proběhlo' : 'Volná akce';
     const crewCapacityLabel = `${event.filled}/${event.needed}`;
     const mobileAddress = getEventAddressLabel(event);
-    const mobileMapUrl = buildGoogleMapsSearchUrl(event);
+    const mobileDirectionsUrl = buildGoogleMapsDirectionsUrl(event);
     const mobileMeetingLocation = event.meetingLocation?.trim();
     const shouldShowMeetingLocation = Boolean(
       mobileMeetingLocation && mobileMeetingLocation !== mobileAddress,
@@ -1072,10 +1072,20 @@ const EventDetailView = ({ backLabel, occurrenceDate }: { backLabel?: string; oc
           <section className="nodu-mobile-event-section" aria-labelledby="mobile-event-location-title">
             <h2 id="mobile-event-location-title">Místo a sraz</h2>
             <div className="nodu-mobile-event-card nodu-mobile-event-info-card">
-              <div className="nodu-mobile-event-info-row nodu-shift-location">
-                <MapPin size={17} />
-                <div><span className="nodu-mobile-event-info-label">Adresa</span><p>{mobileAddress}</p></div>
-                <EventMapPreview address={mobileAddress} locationLat={event.locationLat} locationLng={event.locationLng} googleMapsUrl={mobileMapUrl} />
+              <div className="nodu-shift-location">
+                <EventMapPreview
+                  address={mobileAddress}
+                  locationLat={event.locationLat}
+                  locationLng={event.locationLng}
+                  fallbackMessage={mobileDirectionsUrl ? 'Náhled mapy není dostupný.' : 'Místo bude doplněno.'}
+                />
+                {mobileDirectionsUrl && (
+                  <a className="nodu-shift-location__navigate" href={mobileDirectionsUrl} target="_blank" rel="noreferrer">
+                    <Navigation size={16} aria-hidden="true" />
+                    <span>Navigovat</span>
+                    <ArrowUpRight size={16} aria-hidden="true" />
+                  </a>
+                )}
               </div>
               {shouldShowMeetingLocation && <div className="nodu-mobile-event-info-row">
                 <Flag size={17} />

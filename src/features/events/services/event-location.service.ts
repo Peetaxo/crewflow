@@ -43,10 +43,14 @@ export const getEventAddressLabel = (event: Pick<Event, 'address' | 'city'>): st
   clean(event.address) || clean(event.city) || EMPTY_LOCATION_LABEL
 );
 
-export const buildGoogleMapsSearchUrl = (location: EventLocationInput): string => {
-  const query = hasCoordinatePair(location.locationLat, location.locationLng)
+const getMapDestination = (location: EventLocationInput): string => (
+  hasEventCoordinates(location)
     ? `${location.locationLat},${location.locationLng}`
-    : clean(location.address) || clean(location.city);
+    : clean(location.address) || clean(location.city)
+);
+
+export const buildGoogleMapsSearchUrl = (location: EventLocationInput): string => {
+  const query = getMapDestination(location);
   const params = [`api=1`, `query=${encodeURIComponent(query || EMPTY_LOCATION_LABEL)}`];
   const placeId = clean(location.placeId);
 
@@ -55,4 +59,16 @@ export const buildGoogleMapsSearchUrl = (location: EventLocationInput): string =
   }
 
   return `https://www.google.com/maps/search/?${params.join('&')}`;
+};
+
+export const buildGoogleMapsDirectionsUrl = (location: EventLocationInput): string | undefined => {
+  const destination = getMapDestination(location);
+  if (!destination) return undefined;
+
+  const params = ['api=1', `destination=${encodeURIComponent(destination)}`];
+  const placeId = clean(location.placeId);
+  if (placeId) params.push(`destination_place_id=${encodeURIComponent(placeId)}`);
+  params.push('dir_action=navigate');
+
+  return `https://www.google.com/maps/dir/?${params.join('&')}`;
 };

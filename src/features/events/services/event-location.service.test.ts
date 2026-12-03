@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Event } from '../../../types';
-import { buildGoogleMapsSearchUrl, getEventAddressLabel } from './event-location.service';
+import { buildGoogleMapsDirectionsUrl, buildGoogleMapsSearchUrl, getEventAddressLabel } from './event-location.service';
 
 const baseEvent: Event = {
   id: 1,
@@ -44,5 +44,18 @@ describe('event location service', () => {
       locationLat: null,
       locationLng: null,
     })).toBe('https://www.google.com/maps/search/?api=1&query=Roudnice%20nad%20Labem');
+  });
+
+  it('uses the saved address as a navigation destination when coordinates are missing', () => {
+    expect(buildGoogleMapsDirectionsUrl({
+      address: 'Výstaviště 67, Praha 7',
+      city: 'Praha',
+      locationLat: 50.0929,
+      locationLng: null,
+    })).toBe('https://www.google.com/maps/dir/?api=1&destination=V%C3%BDstavi%C5%A1t%C4%9B%2067%2C%20Praha%207&dir_action=navigate');
+  });
+
+  it('does not open navigation for an event with no destination', () => {
+    expect(buildGoogleMapsDirectionsUrl({ address: ' ', city: null })).toBeUndefined();
   });
 });

@@ -12,6 +12,7 @@ interface EventMapPreviewProps {
   locationLng?: number | null;
   editable?: boolean;
   googleMapsUrl?: string;
+  fallbackMessage?: string;
   onLocationChange?: (coords: { locationLat: number; locationLng: number }) => void;
   onEdit?: (opener: HTMLButtonElement) => void;
 }
@@ -29,6 +30,7 @@ const EventMapPreview = ({
   locationLng,
   editable = false,
   googleMapsUrl,
+  fallbackMessage,
   onLocationChange,
   onEdit,
 }: EventMapPreviewProps) => {
@@ -155,8 +157,8 @@ const EventMapPreview = ({
     return (
       <div className="nodu-event-map-preview nodu-event-map-preview--placeholder">
         <div className="nodu-event-map-preview__placeholder-content">
-          <p className="nodu-event-map-preview__placeholder-title">Mapa se zobrazí po výběru polohy.</p>
-          <p className="nodu-event-map-preview__placeholder-address">{addressLabel}</p>
+          <p className="nodu-event-map-preview__placeholder-title">{fallbackMessage ?? 'Mapa se zobrazí po výběru polohy.'}</p>
+          {fallbackMessage === undefined && <p className="nodu-event-map-preview__placeholder-address">{addressLabel}</p>}
         </div>
         {onEdit && <button type="button" aria-haspopup="dialog" className="event-form-map-preview-edit" onClick={(event) => onEdit(event.currentTarget)}><span>Upravit polohu</span></button>}
         {googleMapsLink}

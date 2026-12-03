@@ -112,6 +112,13 @@ describe('EventMapPreview', () => {
     expect(onEdit).toHaveBeenCalledWith(edit);
   });
 
+  it('allows the detail view to show a compact fallback without repeating the address', () => {
+    render(<EventMapPreview address="Praha" fallbackMessage="Náhled mapy není dostupný." />);
+
+    expect(screen.getByText('Náhled mapy není dostupný.')).toBeInTheDocument();
+    expect(screen.queryByText('Praha')).toBeNull();
+  });
+
   it('renders a Google Maps link when href is provided', () => {
     render(
       <EventMapPreview

@@ -21,7 +21,7 @@ function ReportLoadingMark() {
       // Reuse the bundled sign-in artwork and its animation without a network request.
       const mark = document.querySelector('.nodu-app-loading > .nodu-app-loading__mark');
       if (mark) host.current?.replaceChildren(mark.cloneNode(true));
-    }, 400);
+    }, 1_000);
     return () => window.clearTimeout(timer);
   }, []);
   return <div ref={host} role="status" aria-label="Načítání výkazu" className="report-loading-mark" />;

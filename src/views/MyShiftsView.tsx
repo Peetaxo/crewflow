@@ -233,8 +233,9 @@ const MyShiftsView = () => {
         {firstShift ? <>
           <div className="crew-shift-status"><span>Potvrzená směna</span>{project && project.id !== 'Bez projektu' && <small>{project.id}</small>}</div>
           <h3 id="my-shifts-next-title">{firstShift.event.name}</h3>
-          <p className="crew-shift-place">{isCrew ? firstShift.event.address || firstShift.event.city : [project?.client, firstShift.event.address || firstShift.event.city].filter(Boolean).join(' · ')}</p>
-          {isCrew && client && <p className="crew-shift-client">{client}</p>}
+          {isCrew
+            ? client && <p className="crew-shift-client">{client}</p>
+            : <p className="crew-shift-place">{[project?.client, firstShift.event.address || firstShift.event.city].filter(Boolean).join(' · ')}</p>}
           <div className="crew-shift-clock"><Clock3 size={17} aria-hidden="true" /><span>
             {firstShift.date !== today && <small>{csDate(firstShift.date, 'd. M.')} · </small>}{firstShift.time}</span>
             {firstShift.duration && <span className="crew-shift-duration">{firstShift.duration}</span>}

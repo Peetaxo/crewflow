@@ -109,6 +109,20 @@ describe('MyShiftsView next shift', () => {
     expect(data.setSelectedEventId).toHaveBeenCalledWith('event-uuid-2');
   });
 
+  it.each([
+    { client: 'NextLevel s.r.o.', address: 'Komunardů 30' },
+    { client: '', address: '' },
+  ])('shows only the available client below the Crew shift title ($client)', ({ client, address }) => {
+    data.events = [createEvent({ client, address })];
+    data.assignments = [{ eventId: 1, contractorProfileId: 'crew-1', name: 'Petr' }];
+    render(<MyShiftsView />);
+    const card = screen.getByRole('region', { name: 'Veletrh' });
+    const title = within(card).getByRole('heading', { name: 'Veletrh' });
+    if (client) expect(title.nextElementSibling).toHaveTextContent(client);
+    else expect(card.querySelector('p')).toBeNull();
+    expect(card).not.toHaveTextContent(address || 'Praha');
+  });
+
   it('offers the oldest two missing entries and the filtered destination for all', () => {
     data.events = [1, 2, 3].map(id => createEvent({ id, name: `Akce ${id}`, job: `JOB${id}`,
       startDate: `2999-04-0${id}`, endDate: `2999-04-0${id}` }));

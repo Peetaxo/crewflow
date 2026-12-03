@@ -1,4 +1,5 @@
 import React, { StrictMode } from 'react';
+import { readFileSync } from 'node:fs';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import SharedTimelogEntry from './SharedTimelogEntry';
@@ -106,6 +107,30 @@ describe('global shared evidence entry', () => {
     expect(screen.queryByLabelText('Od')).not.toBeInTheDocument();
     await act(async () => { finish(value()); });
     expect(screen.getByLabelText('Od')).toHaveValue('08:00');
+  });
+  it('only shows the sign-in mark for a slow read and removes it as soon as the report is ready', async () => {
+    const startup = new DOMParser().parseFromString(readFileSync('index.html', 'utf8'), 'text/html');
+    const intro = startup.querySelector('.nodu-app-loading')!;
+    document.body.append(intro);
+    vi.useFakeTimers();
+    try {
+      mocks.currentTab = 'my-timelogs';
+      let finish!: (data: ShiftEvidenceData) => void;
+      mocks.load.mockReturnValueOnce(new Promise<ShiftEvidenceData>(resolve => { finish = resolve; }));
+      render(<SharedTimelogEntry legacy={<div>Old editor</div>} />);
+      const status = screen.getByRole('status', { name: 'Načítání výkazu' });
+      await act(() => vi.advanceTimersByTimeAsync(399));
+      expect(status.querySelector('svg')).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(status.querySelector('svg')?.isEqualNode(intro.querySelector('svg'))).toBe(true);
+      expect(screen.getByRole('button', { name: 'Zavřít výkaz' })).toBeEnabled();
+      await act(async () => { finish(value()); });
+      expect(status).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Od')).toHaveValue('08:00');
+    } finally {
+      vi.useRealTimers();
+      intro.remove();
+    }
   });
   it('masks immediately while identity is switching and rejects its old load result', async () => {
     let finish!: (value: ShiftEvidenceData) => void; mocks.load.mockReturnValueOnce(new Promise((r) => { finish = r; }));

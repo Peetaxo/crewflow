@@ -24,6 +24,9 @@
 .report-nav span { flex: none; display: grid; place-items: center; min-width: 48px; min-height: 25px; padding: 2px 8px; border-radius: 12px; color: var(--nodu-text); background: var(--report-soft); font-size: 11px; font-weight: 650; }
 .report-scroll { min-height: 0; flex: 1; overflow-y: auto; overscroll-behavior: contain; }
 .report-body { display: flex; flex-direction: column; gap: 12px; max-width: 48rem; margin: auto; padding: 24px var(--report-edge) max(16px, env(safe-area-inset-bottom, 0px)); }
+.report-body:has(> .report-loading-mark) { min-height: 100%; align-items: center; justify-content: center; }
+.report-loading-mark .nodu-app-loading__mark { display: block; width: 72px; }
+.dark .report-loading-mark .nodu-app-loading__ray path { stroke: var(--nodu-text); }
 .report-person { padding: 0 2px; min-width: 0; color: var(--nodu-text-soft); font-size: 13px; line-height: 1.45; }
 .report-person-line { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; }
 .report-person h2 { color: var(--nodu-text); font-size: 25px; line-height: 1.2; font-weight: 700; overflow-wrap: anywhere; }

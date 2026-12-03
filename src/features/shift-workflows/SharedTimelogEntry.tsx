@@ -2,7 +2,6 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useAppContext } from '../../context/useAppContext';
 import { Button } from '../../components/ui/button';
-import { Skeleton } from '../../components/ui/skeleton';
 import { useApprovalBackSwipe } from '../../hooks/useApprovalBackSwipe';
 import type { Timelog } from '../../types';
 import { localShiftWorkflowId } from './shift-workflows.local';
@@ -14,6 +13,19 @@ import { refreshShiftEvidence, writeShiftEvidenceBatch } from './shift-evidence-
 import SharedTimelogEditor from './SharedTimelogEditor';
 import { NewCrewEvidenceDialog } from '../timelogs/components/NewCrewEvidenceDialog';
 import { ReportEditorFrame } from '../timelogs/components/ReportEditorFrame';
+
+function ReportLoadingMark() {
+  const host = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      // Reuse the bundled sign-in artwork and its animation without a network request.
+      const mark = document.querySelector('.nodu-app-loading > .nodu-app-loading__mark');
+      if (mark) host.current?.replaceChildren(mark.cloneNode(true));
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, []);
+  return <div ref={host} role="status" aria-label="Načítání výkazu" className="report-loading-mark" />;
+}
 
 function EvidenceSessionHost(props: { data: ShiftEvidenceData; workflows: ReturnType<typeof useShiftWorkflows>;
   signal: AbortSignal; onClose: () => void; onReload: () => void; sessionKey: string; fromMyReports: boolean; initialDate?: string; reviewDraft?: boolean }) {
@@ -101,11 +113,7 @@ function EvidenceLoadSession({ workflows, opened, onClose, legacy, fromMyReports
         {error ? <>
           <p role="alert">{error}</p>
           <Button className="self-start" onClick={() => { void load(); }}>Zkusit načíst znovu</Button>
-        </> : <div role="status" className="space-y-3">
-          <span className="sr-only">Načítání výkazu…</span>
-          <Skeleton aria-hidden="true" className="h-6 w-2/5 motion-reduce:animate-none" />
-          <Skeleton aria-hidden="true" className="h-20 w-full motion-reduce:animate-none" />
-        </div>}
+        </> : <ReportLoadingMark />}
       </ReportEditorFrame>
     </Dialog.Content>
   </Dialog.Portal></Dialog.Root>;

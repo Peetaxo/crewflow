@@ -1,4 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog';
+import { INCOMPLETE_TIMELOG_TRAVEL_MESSAGE, useTimelogTravelDraft } from '../hooks/useTimelogTravelDraft';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { Contractor, Event, Timelog } from '../../../types';
 import { useApprovalBackSwipe } from '../../../hooks/useApprovalBackSwipe';
@@ -23,6 +24,7 @@ export function NewCrewEvidenceDialog({ opened, event, contractor, date, onClose
   const [draft, setDraft] = useState<Timelog>(() => ({
     ...opened, days: [{ ...resolveTimelogDayDefaults(date, event), f: '', t: '' }],
   }));
+  const travelDraft = useTimelogTravelDraft();
   const [selectedDate, setSelectedDate] = useState(date);
   const [page, setPage] = useState<ManagerReportPage>('editor');
   const [error, setError] = useState('');
@@ -33,7 +35,7 @@ export function NewCrewEvidenceDialog({ opened, event, contractor, date, onClose
   const alive = useRef(false);
   useLayoutEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
-  const canDiscard = () => !dirty || window.confirm('Zahodit neuložené změny ve výkazu?');
+  const canDiscard = () => !(dirty || travelDraft.incomplete) || window.confirm('Zahodit neuložené změny ve výkazu?');
   const back = () => {
     if (saving.current) return;
     if (page !== 'editor') setPage('editor');
@@ -42,6 +44,12 @@ export function NewCrewEvidenceDialog({ opened, event, contractor, date, onClose
   const swipe = useApprovalBackSwipe<HTMLDivElement>(back, !busy);
   const save = async (review: boolean) => {
     if (saving.current) return;
+    if (travelDraft.incomplete) {
+      setError(INCOMPLETE_TIMELOG_TRAVEL_MESSAGE);
+      setSelectedDate(travelDraft.incomplete.date);
+      setPage('editor');
+      return;
+    }
     if (review) {
       const validation = getTimelogValidationError(draft);
       if (validation) {
@@ -79,9 +87,9 @@ export function NewCrewEvidenceDialog({ opened, event, contractor, date, onClose
         onPrimary={() => { void save(true); }} secondaryActions={
           <button type="button" disabled={busy} onClick={() => { void save(false); }}>Uložit výkaz</button>
         }>
-        {error && <p role="alert">{error}</p>}
+        {error && (error !== INCOMPLETE_TIMELOG_TRAVEL_MESSAGE || travelDraft.incomplete) && <p role="alert">{error}</p>}
         {saveFailed && <button type="button" disabled={busy} onClick={() => { if (canDiscard()) onReload(); }}>Znovu načíst evidenci</button>}
-        <ManagerReportFields crew event={event} contractor={contractor} timelog={draft} busy={busy} managerPage={page}
+        <ManagerReportFields crew travelDraft={travelDraft} event={event} contractor={contractor} timelog={draft} busy={busy} managerPage={page}
           onManagerPageChange={setPage} selectedDate={selectedDate} onSelectedDateChange={setSelectedDate}
           onChange={next => { setError(''); setDraft(next); setDirty(true); }} />
       </CrewEvidenceShell>

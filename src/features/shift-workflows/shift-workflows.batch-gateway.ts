@@ -18,6 +18,7 @@ export interface ShiftBatchClient {
   functions?: ShiftInvoiceUploadClient;
 }
 const messages: Record<string, string> = {
+  timelog_travel_invalid: 'Zkontrolujte typ auta a kilometry zadané v jednotlivých dnech.',
   shift_workflow_invalid: 'Společná evidence obsahuje neplatné údaje.',
   shift_workflow_incomplete: 'Doplňte alespoň jeden záznam a platné časy ve všech odesílaných částech.',
   shift_workflow_day_invalid: 'Některý záznam dne se nepodařilo ověřit. Obnovte evidenci.',
@@ -35,6 +36,9 @@ function errorFor(error: NonNullable<RpcResponse['error']>, hasInvoiceChange: bo
     return new ShiftWorkflowError('conflict', 'Stav výkazu se mezitím změnil. Načtěte evidenci znovu.');
   }
   if (error.code === 'PT409' || error.code === '40001' || error.code === 'P0002') return shiftWorkflowConflict();
+  if (error.message === 'timelog_travel_locked') {
+    return new ShiftWorkflowError('denied', 'Změněné cestovné může Crew potvrdit nebo vrátit s důvodem.');
+  }
   if (error.code === '42501') return new ShiftWorkflowError('denied', 'K tomuto kroku nemáte oprávnění.');
   return error.message && messages[error.message]
     ? new ShiftWorkflowError('invalid', messages[error.message]) : shiftWorkflowAmbiguous();
@@ -93,6 +97,7 @@ export function createShiftBatchWriter(dependencies: {
               p_request_id: command.requestId, p_round_id: command.roundId, p_expected_round_updated_at: command.expectedRoundUpdatedAt,
               p_targets: command.targets, p_action: command.action, p_note: command.note,
               ...(command.billingQuoteId ? { p_billing_quote: command.billingQuoteId } : {}),
+              ...(command.includeTravel ? { p_include_travel: true } : {}),
               p_affected_event_id: command.affectedEventId, p_corrections: command.corrections as unknown as BatchRpcArgs['transition_shift_workflow_round_atomic']['p_corrections'],
             };
             response = invoiceChange
@@ -101,6 +106,7 @@ export function createShiftBatchWriter(dependencies: {
           } else {
             const args: BatchRpcArgs['submit_shift_workflow_round_atomic'] = {
               p_request_id: command.requestId, p_round_id: command.roundId, p_workflow_id: command.workflowId,
+              ...(command.timelogs.some(report => report.travel !== undefined) ? { p_include_travel: true } : {}),
               p_contractor_id: command.contractorProfileId, p_anchor_event_id: command.anchorEventId,
               p_timelogs: command.timelogs as unknown as BatchRpcArgs['submit_shift_workflow_round_atomic']['p_timelogs'],
             };

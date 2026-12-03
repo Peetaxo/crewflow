@@ -28,7 +28,7 @@ export function localAmount(report: Timelog) {
   const event = state.events.find(e => e.id === report.eid);
   if (!event || !member) throw shiftWorkflowConflict();
   const meals = calculateMealAllowance(report.days, { enabled: Boolean(event.mealAllowanceEnabled) });
-  return totalCrewCosts(priceApprovedLog(Math.round(calculateTotalHours(report.days) * 60), meals, report.km,
+  return totalCrewCosts(priceApprovedLog(Math.round(calculateTotalHours(report.days) * 60), meals, report,
     member.hasKnownRate === false ? null : member.rate).costs);
 }
 

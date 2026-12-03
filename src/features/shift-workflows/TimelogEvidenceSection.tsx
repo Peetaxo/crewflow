@@ -2,7 +2,9 @@ import React from 'react';
 import { ManagerReportFields, type ManagerReportPage } from '../timelogs/components/ManagerReportFields';
 import { Check, ChevronLeft, ChevronRight, Plus, Trash2, X } from 'lucide-react';
 import { MEAL_CONFIG, PHASE_CONFIG } from '../../constants';
-import { KM_RATE } from '../../data';
+import { timelogTravelAmount } from '../timelogs/services/timelog-travel';
+import { useTimelogTravelDraft, type TimelogTravelDraft } from '../timelogs/hooks/useTimelogTravelDraft';
+import { TimelogDayTravelFields } from '../timelogs/components/TimelogTravel';
 import { calculateDayHours, calculateMealAllowance, calculateTotalHours, formatCurrency, isOvernightTimeRange, normalizeMealSelection } from '../../utils';
 import { CrewReportNotice } from '../timelogs/components/TimelogCorrectionNotice';
 import { buildEventScheduleDays } from '../events/services/event-schedule';
@@ -10,7 +12,6 @@ import { canEditTimelog, canSeeTimelogNote } from '../timelogs/services/timelog-
 import { buildTimelogCalendarDates, createTimelogDayEntryId, getTimelogDayEntryKey, isDateInEventRange, removeTimelogDayEntry, resolveTimelogDayDefaults, upsertTimelogDay } from '../timelogs/services/timelog-day-ui';
 import type { Contractor, Event, Role, Timelog, TimelogDay, TimelogMeal, TimelogType } from '../../types';
 import { Button } from '../../components/ui/button';
-import { Input } from '../../components/ui/input';
 import { Textarea } from '../../components/ui/textarea';
 import { TimelogReportSummary } from './timelog-evidence-presentation';
 
@@ -18,6 +19,9 @@ export interface TimelogEvidenceSectionProps {
   timelog: Timelog;
   originalReport?: Timelog;
   managerPage?: ManagerReportPage;
+  selectedDate?: string;
+  onSelectedDateChange?: (date: string) => void;
+  travelDraft?: TimelogTravelDraft;
   onManagerPageChange?: (page: ManagerReportPage) => void;
   event: Event;
   contractor: Contractor;
@@ -346,8 +350,10 @@ const TimeWheelPicker: React.FC<TimeWheelPickerProps> = ({
   );
 };
 
-const EvidenceSectionFields = ({ timelog: editingTimelog, event, contractor, role, actorProfileId, readOnly = false, busy = false, showReviewNoteEditor = true, onChange }: TimelogEvidenceSectionProps) => {
-  const initialDate = editingTimelog.days[0]?.d ?? getEvidenceCalendarDates(event, [])[0] ?? event.startDate;
+const EvidenceSectionFields = ({ timelog: editingTimelog, event, contractor, role, actorProfileId, readOnly = false, busy = false, showReviewNoteEditor = true, onChange, travelDraft }: TimelogEvidenceSectionProps) => {
+  const localTravelDraft = useTimelogTravelDraft();
+  const travelDates = (editingTimelog.travel ?? []).map(entry => entry.date);
+  const initialDate = editingTimelog.days[0]?.d ?? travelDates[0] ?? getEvidenceCalendarDates(event, [])[0] ?? event.startDate;
   const [selection, setSelection] = React.useState(() => ({
     date: initialDate,
     entryKey: getTimelogDayEntriesForDate(initialDate, editingTimelog.days)[0]?.entryKey ?? null,
@@ -367,18 +373,17 @@ const EvidenceSectionFields = ({ timelog: editingTimelog, event, contractor, rol
   const selectedEntryExists = selectedEntry !== null;
   const selectedEntryIndex = selectedDateEntries.findIndex((entry) => entry.entryKey === activeEntryKey);
   const selectedEntryNumber = selectedEntryIndex + 1;
-  const calendarDates = getEvidenceCalendarDates(event, editingTimelog.days);
+  const calendarDates = [...new Set([...getEvidenceCalendarDates(event, editingTimelog.days), ...travelDates])].sort();
   const addDayPickerDates = buildAddDayCalendarDates(addDayMonthDate);
   const isReadOnly = readOnly || !canEditTimelog(editingTimelog, role, actorProfileId, event);
   const readOnlyCopy = isReadOnly;
-  const draftKm = editingTimelog.km;
   const draftNote = editingTimelog.note;
   const draftReviewNote = editingTimelog.reviewNote ?? '';
   const displayDays = editingTimelog.days;
   const mealAllowanceEnabled = Boolean(event.mealAllowanceEnabled);
   const totalHours = calculateTotalHours(displayDays);
   const totalMealAllowance = calculateMealAllowance(displayDays, { enabled: mealAllowanceEnabled });
-  const totalCompensation = totalHours * contractor.rate + draftKm * KM_RATE + totalMealAllowance;
+  const totalCompensation = totalHours * contractor.rate + timelogTravelAmount(editingTimelog) + totalMealAllowance;
   const isCrewHeadCorrection = role === 'crewhead' && editingTimelog.status === 'pending_ch';
   const emit = (next: Timelog) => {
     if (!isReadOnly && !busy) onChange(next);
@@ -406,7 +411,7 @@ const EvidenceSectionFields = ({ timelog: editingTimelog, event, contractor, rol
     if (isReadOnly || busy || !currentEntryKey) return;
     const remainingDays = removeTimelogDayEntry(editingTimelog.days, currentEntryKey);
     const remainingEntries = getTimelogDayEntriesForDate(selectedDate, remainingDays);
-    const date = isDateInEventRange(selectedDate, event) || remainingEntries.length
+    const date = isDateInEventRange(selectedDate, event) || remainingEntries.length || travelDates.includes(selectedDate)
       ? selectedDate : getEvidenceCalendarDates(event, remainingDays)[0] ?? event.startDate;
     const nextEntry = date === selectedDate ? remainingEntries[Math.max(0, Math.min(selectedEntryIndex - 1, remainingEntries.length - 1))]
       : getTimelogDayEntriesForDate(date, remainingDays)[0];
@@ -464,7 +469,9 @@ const EvidenceSectionFields = ({ timelog: editingTimelog, event, contractor, rol
           {readOnlyCopy ? (
             <TimelogReportSummary
               days={displayDays}
-              km={draftKm}
+              km={editingTimelog.km}
+              travel={editingTimelog.travel}
+              showTravelDays={role !== 'crew'}
               note={canSeeTimelogNote(role) || canEditTimelog(editingTimelog, role, actorProfileId, event) ? draftNote : ''}
               mealAllowanceEnabled={mealAllowanceEnabled}
               mealAllowanceTotal={totalMealAllowance}
@@ -792,6 +799,7 @@ const EvidenceSectionFields = ({ timelog: editingTimelog, event, contractor, rol
               </div>
             )}
 
+            <TimelogDayTravelFields date={selectedDate} report={editingTimelog} draft={travelDraft ?? localTravelDraft} onChange={emit} />
             <label className="mt-3 block space-y-1 text-[10px] uppercase tracking-[0.2em] text-[color:var(--nodu-text-soft)]">
               <span>Poznámka k záznamu</span>
               <Textarea aria-label="Poznámka k záznamu" value={draftDay.note ?? ''} disabled={isReadOnly}
@@ -805,19 +813,6 @@ const EvidenceSectionFields = ({ timelog: editingTimelog, event, contractor, rol
           </div>
 
               <div className="nodu-mobile-timelog-report-editor" role="group" aria-label="Výkaz celkem">
-            <label className="block space-y-1 text-[10px] uppercase tracking-[0.2em] text-[color:var(--nodu-text-soft)]">
-              <span>Cestovné celkem (km)</span>
-              <Input
-                type="number"
-                value={draftKm}
-                disabled={isReadOnly}
-                onChange={(e) => {
-                  const nextKm = Number(e.target.value);
-
-                  emit({ ...editingTimelog, km: nextKm });
-                }}
-              />
-            </label>
             {isCrewHeadCorrection && (
               <div className="nodu-mobile-timelog-note-panel" aria-label="Poznámka Crew">
                 <span>Poznámka Crew</span>

@@ -85,9 +85,36 @@ describe('event hours snapshot', () => {
     const report = await loadRemoteEventHours(event);
     expect(urls).toHaveLength(1);
     const selection = urls[0].searchParams.get('select');
-    for (const alias of ['assignments:event_assignments(', 'reports:timelogs(', 'days:timelog_days(', 'hourly_rate', 'captured:invoice_billing_sources(', 'receipts(']) expect(selection).toContain(alias);
+    for (const alias of ['assignments:event_assignments(', 'reports:timelogs(', 'days:timelog_days(', 'hourly_rate', ',travel,', 'captured:invoice_billing_sources(', 'receipts(']) expect(selection).toContain(alias);
     expect(report.partial).toBe(true);
     expect(report.people.map(p => [p.name, p.minutes])).toEqual([['Eva Malá', 450], ['Jan Malý', 150]]);
+  });
+
+  it('exports historical travel from a server without the daily travel column', async () => {
+    const urls = serve({ cap: 1, onRead: (table, snapshot) => {
+      if (table === 'events' && snapshot === 1) return new Response(JSON.stringify({
+        code: '42703', message: 'column timelogs_1.travel does not exist',
+      }), { status: 400 });
+    } });
+    const report = await loadRemoteEventHours(event);
+    expect(report.people[0].costs.travel).toBe(56);
+    expect(urls[0].searchParams.get('select')).toContain(',travel,');
+    expect(urls.slice(1).every(url => !url.searchParams.get('select')?.includes(',travel,'))).toBe(true);
+  });
+
+  it('keeps structured travel in a report loaded after the server cap', async () => {
+    const paid = { ...reports[2], captured: null, travel: [{ date: '2026-11-14', vehicle: 'personal', km: 2.45 }] };
+    const urls = serve({ cap: 1, logs: [reports[0], paid] });
+    const report = await loadRemoteEventHours(event);
+    expect(report.people.map(p => p.costs.travel)).toEqual([56, 17.15]);
+    expect(urls.find(url => url.pathname.endsWith('/timelogs'))?.searchParams.get('select')).toContain(',travel,');
+  });
+
+  it('does not silently downgrade invalid structured travel to legacy mileage', async () => {
+    const invalid = { ...reports[0], travel: [{ date: '2026-11-14', vehicle: 'unknown', km: 2 }] };
+    const urls = serve({ logs: [invalid] });
+    await expect(loadRemoteEventHours(event)).rejects.toThrow(/typ auta/i);
+    expect(urls).toHaveLength(1);
   });
 
   it('fills missing roster, report and day pages beyond the server cap', async () => {

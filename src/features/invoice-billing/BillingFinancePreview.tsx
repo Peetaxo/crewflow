@@ -18,7 +18,7 @@ export function BillingFinancePreview({ finance }: { finance: BillingFinance }) 
       <tbody>{report.days.map((day) => <tr key={day.id}><td data-label="Den">{formatBillingDate(day.date)}<span>{day.dayType}{day.note ? ` · ${day.note}` : ''}</span></td><td data-label="Čas">{day.timeFrom || '?'}–{day.timeTo || '?'}</td><td data-label="Hodiny">{formatBillingHours(day.hours)}</td><td data-label="Stravné">{formatBillingMoney(day.amountMeals)}</td></tr>)}</tbody></table>
     <div className={styles.calculation}>
       <p>Práce: {formatBillingHours(report.hours)} × {formatBillingMoney(report.hourlyRate)}/h = {formatBillingMoney(report.amountHours)}</p>
-      <p>Cestovné: {report.km ?? 'Neznámé'} km × {formatBillingMoney(report.kmRate)}/km = {formatBillingMoney(report.amountKm)}</p>
+      <p>Cestovné: {report.km === null ? 'Neznámá vzdálenost' : `${report.km.toLocaleString('cs-CZ')} km`} · {formatBillingMoney(report.amountKm)}</p>
       <p>Stravné: {formatBillingMoney(report.amountMeals)}</p>
       <p>Účtenky: {formatBillingMoney(report.amountReceipts)}</p>
       <p className={styles.reportTotal}>Celkem za výkaz: {formatBillingMoney(report.totalAmount)}</p>

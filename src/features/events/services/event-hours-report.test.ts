@@ -134,6 +134,19 @@ describe('approved event hours', () => {
     expect(result.people[0].shifts.map(shift => shift.work)).toEqual([700, 875]);
   });
 
+  it('uses the vehicle rates for uncaptured approved travel and keeps captured travel authoritative', () => {
+    const travel: Timelog['travel'] = [
+      { date: '2026-10-10', vehicle: 'company', km: 60 },
+      { date: '2026-10-11', vehicle: 'company', km: 40 },
+      { date: '2026-10-11', vehicle: 'personal', km: 2.25 },
+    ];
+    const result = buildEventHoursReport({ event, contractors: [member], crewAssignments: [assignment], receipts: [], timelogs: [
+      { ...log('approved'), km: 5, travel },
+      { ...log('paid', 2), travel, captured: { hours: 3.5, rate: 200, work: 700, km: 5, travel: 28, meals: 0 } },
+    ] });
+    expect(result.people[0].costs.travel).toBe(171.75);
+  });
+
   it('keeps an unknown rate or distance distinct from a genuine zero', () => {
     const build = (rate: number, hasKnownRate: boolean, km: number | null) => buildEventHoursReport({
       event, crewAssignments: [assignment], receipts: [], contractors: [{ ...member, rate, hasKnownRate }],

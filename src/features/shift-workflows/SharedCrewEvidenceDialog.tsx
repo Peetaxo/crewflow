@@ -12,6 +12,7 @@ import { SubmittedCrewReport } from '../timelogs/components/SubmittedCrewReport'
 import { CrewReportReview } from '../timelogs/components/CrewReportReview';
 import { ManagerReportSummary } from '../timelogs/components/ManagerReportSummary';
 import { CrewReportNotice, TimelogCorrectionNotice } from '../timelogs/components/TimelogCorrectionNotice';
+import { INCOMPLETE_TIMELOG_TRAVEL_MESSAGE, useTimelogTravelDraft } from '../timelogs/hooks/useTimelogTravelDraft';
 import { getTimelogStatusLabel } from '../timelogs/services/timelog-status-labels';
 import { getTimelogValidationError } from '../timelogs/services/timelog-validation';
 import { serializeShiftReports } from './shift-workflows.batch-commands';
@@ -34,6 +35,7 @@ export function SharedCrewEvidenceDialog({ data, session, actorProfileId, actorU
   const openedEventId = data.openedEventId ?? data.context.anchorEventId;
   const openedReport = data.context.timelogs.find(item => item.eventSupabaseId === openedEventId);
   const initialSummary = Boolean(fromMyReports && openedReport && openedReport.status !== 'draft' && openedReport.status !== 'rejected');
+  const travelDraft = useTimelogTravelDraft();
   const [eventId, setEventId] = useState(openedEventId);
   const [selectedDate, setSelectedDate] = useState(initialDate);
   const [page, setPage] = useState<ManagerReportPage>('editor');
@@ -89,7 +91,14 @@ export function SharedCrewEvidenceDialog({ data, session, actorProfileId, actorU
     setReviewing(false);
     setError('');
   };
+  const validateTravel = () => {
+    if (!travelDraft.incomplete) return true;
+    selectEvent(travelDraft.incomplete.eventId, travelDraft.incomplete.date);
+    setError(INCOMPLETE_TIMELOG_TRAVEL_MESSAGE);
+    return false;
+  };
   const validate = () => {
+    if (!validateTravel()) return false;
     for (const part of editable) {
       try { serializeShiftReports([part], true); }
       catch (cause) {
@@ -125,7 +134,7 @@ export function SharedCrewEvidenceDialog({ data, session, actorProfileId, actorU
     if (page !== 'editor') { setPage('editor'); return; }
     if (returnToReview && !reviewing) { openReview(); return; }
     if (!confirming && reviewing && !initialSummary && !state.canRetry && !state.needsReload) { setReviewing(false); return; }
-    if (working || state.busy || state.dirty || state.canRetry || invoice.draft) setConfirmClose(true);
+    if (working || state.busy || state.dirty || state.canRetry || invoice.draft || travelDraft.incomplete) setConfirmClose(true);
     else onClose();
   };
   const swipe = useApprovalBackSwipe<HTMLDivElement>(back, !state.busy && !working && !confirmClose);
@@ -155,6 +164,7 @@ export function SharedCrewEvidenceDialog({ data, session, actorProfileId, actorU
     selectEvent((next === 'confirmation' ? frozen : drafts)[0].eventSupabaseId!);
   };
   const saveDraftAndReturn = async () => {
+    if (!validateTravel()) return;
     await session.save();
     const latest = session.getSnapshot();
     if (!alive.current || latest.refreshError || latest.dirty) return;
@@ -177,14 +187,14 @@ export function SharedCrewEvidenceDialog({ data, session, actorProfileId, actorU
   const primary = reviewing ? (canEdit ? () => { void run(send); } : undefined)
     : canViewFrozenRound ? () => setReviewing(true)
     : canEdit ? openReview : undefined;
-  const message = error || state.error?.message || state.refreshError?.message;
+  const message = (error !== INCOMPLETE_TIMELOG_TRAVEL_MESSAGE || travelDraft.incomplete ? error : undefined) || state.error?.message || state.refreshError?.message;
   const alertRef = useRef<HTMLParagraphElement>(null);
   useEffect(() => { if (message) alertRef.current?.focus(); }, [message]);
 
   const feedback = <>
         {message && <p ref={alertRef} tabIndex={-1} role="alert" className="text-sm text-[var(--nodu-error-text)]">{message}</p>}
         {(state.needsReload || state.refreshError || !report) && <Button variant="outline" disabled={state.busy || working} onClick={() => {
-          if (!(state.dirty || invoice.draft) || window.confirm('Znovu načíst evidenci a zahodit neuložené změny?')) onReload();
+          if (!(state.dirty || invoice.draft || travelDraft.incomplete) || window.confirm('Znovu načíst evidenci a zahodit neuložené změny?')) onReload();
         }}>Znovu načíst evidenci</Button>}
         {state.canRetry && <Button disabled={working || state.busy} onClick={() => { void run(async () => {
           const result = await session.retry();
@@ -215,7 +225,7 @@ export function SharedCrewEvidenceDialog({ data, session, actorProfileId, actorU
           </select></label>}>
         {feedback}
         {!disputing && attachment}
-        {drafts.length > 0 && !disputing && <Button variant="outline" disabled={locked || state.dirty}
+        {drafts.length > 0 && !disputing && <Button variant="outline" disabled={locked || state.dirty || Boolean(travelDraft.incomplete)}
           onClick={() => switchCohort('drafts')}>Upravit pozdější směny</Button>}
       </CrewCorrectionReview> : <CrewEvidenceShell event={headingEvent} reports={reviewing ? summaryReports : report ? [report] : []} page={page} reviewing={reviewing}
         backLabel={reviewing && initialSummary ? 'Zavřít výkaz' : reviewingFrozenRound ? 'Zpět na směnu' : returnToReview && !reviewing && page === 'editor' ? 'Zpět na souhrn výkazu' : undefined}
@@ -228,8 +238,8 @@ export function SharedCrewEvidenceDialog({ data, session, actorProfileId, actorU
         {feedback}
         {round?.note && <p className="whitespace-pre-wrap text-sm">{round.note}</p>}
         {!reviewing && round?.status === 'pending_crew_confirmation' && drafts.length > 0 && <div className="flex flex-wrap gap-2">
-          <Button variant={confirming ? 'default' : 'outline'} disabled={locked || state.dirty} onClick={() => switchCohort('confirmation')}>Upravit potvrzované kolo</Button>
-          <Button variant={!confirming ? 'default' : 'outline'} disabled={locked || state.dirty} onClick={() => switchCohort('drafts')}>Upravit pozdější směny</Button>
+          <Button variant={confirming ? 'default' : 'outline'} disabled={locked || state.dirty || Boolean(travelDraft.incomplete)} onClick={() => switchCohort('confirmation')}>Upravit potvrzované kolo</Button>
+          <Button variant={!confirming ? 'default' : 'outline'} disabled={locked || state.dirty || Boolean(travelDraft.incomplete)} onClick={() => switchCohort('drafts')}>Upravit pozdější směny</Button>
         </div>}
         {!reviewing && data.events.length > 1 && page === 'editor' && <label className="grid gap-1 text-sm">Směna
           <select className="min-h-11 rounded-xl border border-[var(--nodu-border)] bg-transparent px-3" value={event.supabaseId}
@@ -261,7 +271,7 @@ export function SharedCrewEvidenceDialog({ data, session, actorProfileId, actorU
             {!['draft', 'rejected', 'pending_crew_confirmation'].includes(report.status) &&
               <p className="text-sm font-semibold">{getTimelogStatusLabel(report.status, { isCrewOwner: true })}</p>}
             {round && drafts.includes(report) && <p className="text-sm text-[var(--nodu-text-soft)]">Mimo aktuální schvalování</p>}
-            {canEdit ? <ManagerReportFields key={event.supabaseId} crew timelog={report} event={event} contractor={data.contractor}
+            {canEdit ? <ManagerReportFields key={event.supabaseId} crew travelDraft={travelDraft} timelog={report} event={event} contractor={data.contractor}
               busy={working || confirmClose || !session.isEditable(report)} managerPage={page} onManagerPageChange={setPage}
               selectedDate={selectedDate} onSelectedDateChange={setSelectedDate} onChange={value => { session.edit(value); setError(''); }} />
               : <ManagerReportSummary report={report} event={event} rate={rate} showNote />}
@@ -278,7 +288,7 @@ export function SharedCrewEvidenceDialog({ data, session, actorProfileId, actorU
           </DialogDescription></DialogHeader>
           <DialogFooter><Button variant="outline" onClick={() => setConfirmClose(false)}>Pokračovat v úpravách</Button>
             <Button variant="outline" onClick={onClose}>{state.canRetry || state.busy || working ? 'Zavřít a ověřit později' : 'Zahodit neuložené změny'}</Button>
-            {state.dirty && !invoice.draft && !state.canRetry && !state.needsReload && <Button disabled={working || state.busy} onClick={() => {
+            {state.dirty && !invoice.draft && !travelDraft.incomplete && !state.canRetry && !state.needsReload && <Button disabled={working || state.busy} onClick={() => {
               void run(async () => { await session.save(); if (alive.current) onClose(); });
             }}>Uložit a zavřít</Button>}
             {message && <p role="alert">{message}</p>}

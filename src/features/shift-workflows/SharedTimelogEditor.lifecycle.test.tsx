@@ -46,8 +46,11 @@ it('completes the real shared crew → CH correction → crew confirmation → C
   expect(screen.queryByText('Nepřiřazený deinstal')).not.toBeInTheDocument();
   expect(screen.getByRole('combobox', { name: 'Směna' })).toHaveValue(localShiftWorkflowId('event', 2));
   fireEvent.change(screen.getByRole('combobox', { name: 'Směna' }), { target: { value: localShiftWorkflowId('event', 1) } });
+  fireEvent.change(screen.getByLabelText('Ujeté kilometry'), { target: { value: '30' } });
   fireEvent.click(screen.getByRole('button', { name: 'Zkontrolovat výkaz' }));
-  fireEvent.change(within(screen.getByRole('region', { name: 'Přípravy' })).getByLabelText('Cestovné celkem (km)'), { target: { value: '30' } });
+  expect(screen.getByRole('alert')).toHaveTextContent('Doplňte typ auta a ujeté kilometry');
+  fireEvent.change(screen.getByLabelText('Typ auta'), { target: { value: 'company' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Zkontrolovat výkaz' }));
   expect(currentStatus()).toEqual(['draft', 'draft']);
   const summary = within(screen.getByRole('region', { name: 'Instalace' }));
   fireEvent.click(summary.getByRole('button', { name: /^Upravit den/ }));
@@ -59,17 +62,21 @@ it('completes the real shared crew → CH correction → crew confirmation → C
   await waitFor(() => expect(currentStatus()).toEqual(['pending_ch', 'pending_ch']));
   expect(await screen.findByText('Výkaz odeslán ke kontrole')).toBeVisible();
   expect(screen.getAllByRole('table')).toHaveLength(2);
-  expect(data.timelogs[0].km).toBe(30);
+  expect(data.timelogs[0].travel).toEqual([{ date: '2026-09-29', km: 30, vehicle: 'company' }]);
   const roundId = store.read(crew).rounds[0].id;
   editor.close();
 
   editor = open(ch, 1);
   expect(screen.getByRole('heading', { name: 'Kontrola výkazu' })).toBeInTheDocument();
-  expect(screen.queryAllByLabelText('Cestovné celkem (km)')).toHaveLength(0);
+  expect(screen.queryAllByLabelText('Ujeté kilometry')).toHaveLength(0);
   expect(screen.getByText('08:00–16:00')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Upravit výkaz' }));
   fireEvent.change(screen.getByRole('combobox', { name: 'Upravovaná směna' }), { target: { value: localShiftWorkflowId('event', 2) } });
-  fireEvent.change(within(screen.getByRole('region', { name: 'Instalace' })).getByLabelText('Cestovné celkem (km)'), { target: { value: '12' } });
+  const chFields = within(screen.getByRole('region', { name: 'Instalace' }));
+  fireEvent.change(chFields.getByLabelText('Ujeté kilometry'), { target: { value: '12' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Zkontrolovat úpravy' }));
+  expect(screen.getByRole('alert')).toHaveTextContent('Doplňte typ auta a ujeté kilometry');
+  fireEvent.change(chFields.getByLabelText('Typ auta'), { target: { value: 'personal' } });
   fireEvent.click(screen.getByRole('button', { name: 'Zkontrolovat úpravy' }));
   expect(screen.getByRole('button', { name: 'Odeslat k potvrzení Crew' })).toBeDisabled();
   fireEvent.change(screen.getByLabelText('Důvod úpravy pro crew'), { target: { value: 'Doplněno cestovné instalace' } });
@@ -91,11 +98,11 @@ it('completes the real shared crew → CH correction → crew confirmation → C
   editor.close();
 
   editor = open(coo, 1);
-  expect(screen.queryAllByLabelText('Cestovné celkem (km)')).toHaveLength(0);
+  expect(screen.queryAllByLabelText('Ujeté kilometry')).toHaveLength(0);
   expect(screen.getByRole('button', { name: 'Schválit celé kolo' })).toBeEnabled();
   fireEvent.click(screen.getByRole('button', { name: 'Upravit výkaz' }));
   fireEvent.change(screen.getByRole('combobox', { name: 'Upravovaná směna' }), { target: { value: localShiftWorkflowId('event', 2) } });
-  fireEvent.change(within(screen.getByRole('region', { name: 'Instalace' })).getByLabelText('Cestovné celkem (km)'), { target: { value: '20' } });
+  fireEvent.change(within(screen.getByRole('region', { name: 'Instalace' })).getByLabelText('Ujeté kilometry'), { target: { value: '20' } });
   fireEvent.click(screen.getByRole('button', { name: 'Zkontrolovat úpravy' }));
   expect(screen.getByRole('button', { name: 'Odeslat k potvrzení Crew' })).toBeDisabled();
   fireEvent.change(screen.getByLabelText('Důvod úpravy pro crew'), { target: { value: 'Oprava cestovného' } });
@@ -109,7 +116,7 @@ it('completes the real shared crew → CH correction → crew confirmation → C
   fireEvent.change(screen.getByLabelText('Dotčená směna'), { target: { value: localShiftWorkflowId('event', 2) } });
   fireEvent.click(screen.getByRole('button', { name: 'Odeslat nesouhlas' }));
   await waitFor(() => expect(currentStatus()).toEqual(['pending_coo', 'pending_coo']));
-  expect(data.timelogs[1].km).toBe(20);
+  expect(data.timelogs[1].travel).toEqual([{ date: '2026-09-29', km: 20, vehicle: 'personal' }]);
   expect(data.timelogs[1].reviewNote).toContain('Oprava cestovného\nCrew: Prosím ověřit druhou cestu.');
   editor.close();
   editor = open(coo, 1);
@@ -118,7 +125,7 @@ it('completes the real shared crew → CH correction → crew confirmation → C
   expect(data.timelogs[1].crewDisputedAt).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Upravit výkaz' }));
   fireEvent.change(screen.getByRole('combobox', { name: 'Upravovaná směna' }), { target: { value: localShiftWorkflowId('event', 2) } });
-  fireEvent.change(within(screen.getByRole('region', { name: 'Instalace' })).getByLabelText('Cestovné celkem (km)'), { target: { value: '22' } });
+  fireEvent.change(within(screen.getByRole('region', { name: 'Instalace' })).getByLabelText('Ujeté kilometry'), { target: { value: '22' } });
   fireEvent.click(screen.getByRole('button', { name: 'Zkontrolovat úpravy' }));
   expect(screen.getByRole('button', { name: 'Odeslat k potvrzení Crew' })).toBeDisabled();
   fireEvent.change(screen.getByLabelText('Důvod úpravy pro crew'), { target: { value: 'Doplněna druhá cesta.' } });

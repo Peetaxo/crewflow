@@ -1,3 +1,4 @@
+import { parseTimelogTravel } from '../timelogs/services/timelog-travel';
 import { format, isValid, parseISO } from 'date-fns';
 import { correctionReviewStatus } from '../timelogs/services/timelog-permissions';
 import type { Timelog, TimelogMeal, TimelogStatus, TimelogType } from '../../types';
@@ -12,7 +13,7 @@ export interface ShiftDayPayload {
 }
 export interface ShiftReportPayload {
   id: string; event_id: string; expected_updated_at: string; expected_status: TimelogStatus;
-  km: number; note: string; days: ShiftDayPayload[];
+  km: number; note: string; days: ShiftDayPayload[]; travel?: Timelog['travel'];
 }
 export interface ShiftDraftCommand {
   kind: 'save' | 'submit'; requestId: string; roundId: string | null; workflowId: string | null;
@@ -25,6 +26,7 @@ export interface ShiftTransitionCommand {
   targets: { id: string; expected_updated_at: string; expected_status: TimelogStatus }[];
   corrections: ShiftReportPayload[] | null;
   confirmationTarget?: 'pending_coo';
+  includeTravel?: true;
   billingQuoteId?: string;
 }
 export type ShiftBatchCommand = ShiftDraftCommand | ShiftTransitionCommand;
@@ -82,7 +84,7 @@ export function serializeShiftReports(reports: Timelog[], complete = false): Shi
       try { assertTimelogComplete(t); } catch (error) { invalid((error as Error).message); }
     }
     return { id: t.supabaseId!, event_id: t.eventSupabaseId!, expected_updated_at: t.updatedAt!, expected_status: t.status,
-      km: t.km, note: t.note, days: t.days.map((d) => {
+      km: t.km, note: t.note, ...(t.travel === undefined ? {} : { travel: parseTimelogTravel(t.travel, t.km) }), days: t.days.map((d) => {
         const parsed = parseISO(d.d);
         if (!uuid(d.id) || dayIds.has(d.id) || !/^\d{4}-\d{2}-\d{2}$/.test(d.d) || !isValid(parsed) || format(parsed, 'yyyy-MM-dd') !== d.d
           || !phases.includes(d.type) || (d.f !== '' && parseTimeToMinutes(d.f) === null)
@@ -138,6 +140,7 @@ export function prepareShiftTransition(context: ShiftWorkflowContext, requestId:
   return { kind: 'transition', requestId, roundId: round!.id, workflowId: context.workflowId, contractorProfileId: context.contractorProfileId,
     expectedRoundUpdatedAt: round!.updatedAt, action, note, affectedEventId,
     targets: frozen.map((t) => ({ id: t.supabaseId!, expected_updated_at: t.updatedAt!, expected_status: t.status })),
+    ...(frozen.some(report => report.travel !== undefined) ? { includeTravel: true as const } : {}),
     corrections: action === 'correct' ? serializeShiftReports(frozen) : null,
     ...(respondsToCorrection && correctionReviewStatus(frozen[0]) === 'pending_coo' ? { confirmationTarget: 'pending_coo' as const } : {}),
     ...(options.billingQuoteId ? { billingQuoteId: options.billingQuoteId } : {}) };

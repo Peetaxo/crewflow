@@ -36,11 +36,12 @@ describe('TimelogEvidenceSection', () => {
     const view = render(<><Controlled onChange={first} /><Controlled initial={report(2)} name="Second" onChange={second} /></>);
     const one = within(screen.getByRole('region', { name: 'First' }));
     const two = within(screen.getByRole('region', { name: 'Second' }));
-    fireEvent.change(one.getByLabelText('Cestovné celkem (km)'), { target: { value: '41' } });
+    fireEvent.change(one.getByLabelText('Typ auta'), { target: { value: 'personal' } });
+    fireEvent.change(one.getByLabelText('Ujeté kilometry'), { target: { value: '41' } });
     fireEvent.change(one.getByLabelText('Poznámka k výkazu'), { target: { value: 'Changed' } });
     fireEvent.change(one.getByLabelText('Poznámka k záznamu'), { target: { value: 'Day changed' } });
     fireEvent.click(within(one.getByRole('group', { name: 'Jídlo' })).getByRole('button', { name: 'Večeře' }));
-    expect(first.mock.calls.at(-1)?.[0]).toEqual({ ...report(), km: 41, note: 'Changed', days: [{ ...report().days[0], note: 'Day changed', meals: ['obed', 'vecere'] }] });
+    expect(first.mock.calls.at(-1)?.[0]).toEqual({ ...report(), travel: [{ date: '2026-07-13', vehicle: 'personal', km: 41 }], note: 'Changed', days: [{ ...report().days[0], note: 'Day changed', meals: ['obed', 'vecere'] }] });
     expect(second).not.toHaveBeenCalled();
     expect(two.getByLabelText('Poznámka k výkazu')).toHaveValue('Crew 2');
     expect(view.container.querySelector('.fixed, .nodu-mobile-timelog-modal, footer')).toBeNull();
@@ -64,7 +65,8 @@ describe('TimelogEvidenceSection', () => {
     expect(days).toHaveLength(2);
     expect(days).toContainEqual(first);
     expect(new Set(days.map((day: { id: string }) => day.id)).size).toBe(2);
-    fireEvent.change(screen.getByLabelText('Cestovné celkem (km)'), { target: { value: '50' } });
+    fireEvent.change(screen.getByLabelText('Typ auta'), { target: { value: 'personal' } });
+    fireEvent.change(screen.getByLabelText('Ujeté kilometry'), { target: { value: '50' } });
     expect(changed.mock.calls.at(-1)![0].days.map((day: { id: string }) => day.id)).toEqual(days.map((day: { id: string }) => day.id));
   });
 
@@ -103,7 +105,7 @@ describe('TimelogEvidenceSection', () => {
     view.rerender(<TimelogEvidenceSection {...props} editorSessionKey="B" timelog={{ ...report(), note: 'Restored', reviewNote: 'New review', km: 99 }} />);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByLabelText('Poznámka k výkazu')).toHaveValue('Restored');
-    expect(screen.getByLabelText('Cestovné celkem (km)')).toHaveValue(99);
+    expect(screen.getByText(/Dříve vykázané cestovné/)).toHaveTextContent('99 km');
     expect(changed).not.toHaveBeenCalled();
   });
 
@@ -119,7 +121,7 @@ describe('TimelogEvidenceSection', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Otevřít výběr času Od/ }));
     view.rerender(<TimelogEvidenceSection {...props} timelog={{ ...report(), km: 99, note: 'Loaded', updatedAt: '2026-09-23T12:00:00Z' }} />);
     expect(screen.getByLabelText('Poznámka k výkazu')).toHaveValue('Loaded');
-    expect(screen.getByLabelText('Cestovné celkem (km)')).toHaveValue(99);
+    expect(screen.getByText(/Dříve vykázané cestovné/)).toHaveTextContent('99 km');
     expect(screen.getByRole('group', { name: 'Výběr času Od' })).toBeInTheDocument();
     expect(changed).not.toHaveBeenCalled();
   });

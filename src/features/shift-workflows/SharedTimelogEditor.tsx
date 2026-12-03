@@ -1,3 +1,4 @@
+import { sameTimelogTravel } from '../timelogs/services/timelog-travel';
 import { appDataSource } from '../../lib/app-config';
 import { BillingApprovalPreview } from '../invoice-billing/BillingApprovalPreview';
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -7,7 +8,8 @@ import { Textarea } from '../../components/ui/textarea';
 import type { Role } from '../../types';
 import { SharedCrewEvidenceDialog } from './SharedCrewEvidenceDialog';
 import { ShiftEvidenceTotal } from './ShiftEvidenceTotal';
-import { correctionDayChanges } from '../timelogs/services/timelog-change-summary';
+import { correctionDayChanges, isTravelOnlyCorrection } from '../timelogs/services/timelog-change-summary';
+import { INCOMPLETE_TIMELOG_TRAVEL_MESSAGE, useTimelogTravelDraft } from '../timelogs/hooks/useTimelogTravelDraft';
 import { canEditTimelog } from '../timelogs/services/timelog-permissions';
 import { getActiveTimelogApproval } from '../timelogs/services/timelog-approval-state';
 import type { ShiftBatchResult } from './shift-workflows.batch-contract';
@@ -42,6 +44,8 @@ function SharedManagerEvidenceDialog({ data, role, session, editorSessionKey, ac
   const [editingRoundId, setEditingRoundId] = useState<string | null>(null);
   const [reviewStep, setReviewStep] = useState<'return' | 'billing' | null>(null);
   const stepTrigger = useRef<HTMLButtonElement>(null);
+  const travelDraft = useTimelogTravelDraft();
+  const [selectedCorrectionDate, setSelectedCorrectionDate] = useState<string>();
   const [selectedCorrectionEvent, setSelectedCorrectionEvent] = useState('');
   const [managerPage, setManagerPage] = useState<ManagerReportPage>('editor');
   const [reviewingChanges, setReviewingChanges] = useState(false);
@@ -70,7 +74,7 @@ function SharedManagerEvidenceDialog({ data, role, session, editorSessionKey, ac
     const original = session.originalReport(report);
     if (original !== report) return true;
     const baseline = original.crewDisputedAt && original.crewConfirmationSnapshot?.before;
-    return baseline && (baseline.km !== report.km || baseline.note !== report.note || correctionDayChanges(baseline, report).length > 0);
+    return baseline && (baseline.km !== report.km || !sameTimelogTravel(baseline.travel, report.travel) || baseline.note !== report.note || correctionDayChanges(baseline, report).length > 0);
   });
   const singleChange = reviewingChanges && changedReports.length === 1 ? changedReports[0] : undefined;
   const reviewEvent = singleChange && correctionEvents.find(event => event.supabaseId === singleChange.eventSupabaseId);
@@ -96,7 +100,7 @@ function SharedManagerEvidenceDialog({ data, role, session, editorSessionKey, ac
       if (state.canRetry || state.needsReload) setConfirmClose(true);
       else if (reviewingChanges) setReviewingChanges(false);
       else if (managerPage !== 'editor') setManagerPage('editor');
-      else if (state.dirty || reason.trim()) setConfirmClose(true);
+      else if (state.dirty || reason.trim() || travelDraft.incomplete) setConfirmClose(true);
       else setEditingRoundId(null);
       return;
     }
@@ -105,7 +109,7 @@ function SharedManagerEvidenceDialog({ data, role, session, editorSessionKey, ac
   };
   const swipeRef = useApprovalBackSwipe<HTMLDivElement>(requestClose, !state.busy && !actionBusy && !openStep && !confirmClose);
   const requestReload = () => {
-    if (state.dirty && !window.confirm('Znovu načíst evidenci a zahodit neuložené změny?')) return;
+    if ((state.dirty || travelDraft.incomplete) && !window.confirm('Znovu načíst evidenci a zahodit neuložené změny?')) return;
     onReload();
   };
   const singleReport = round?.workflowId === null && round.timelogIds.length === 1;
@@ -126,8 +130,9 @@ function SharedManagerEvidenceDialog({ data, role, session, editorSessionKey, ac
     <label className="correction-reason correction-manager-reason"><span>Důvod změn pro Crew<small>Povinné</small></span><Textarea required aria-label="Důvod úpravy pro crew" value={reason} onChange={(e) => setReason(e.target.value)} disabled={locked} /></label>
     {reviewingChanges && affectedEventField}
   </div>;
+  const visibleActionError = actionError !== INCOMPLETE_TIMELOG_TRAVEL_MESSAGE || travelDraft.incomplete ? actionError : null;
   const feedback = <>
-    {(actionError || state.error) && <p role="alert" className="text-sm text-red-700">{actionError ?? state.error?.message}</p>}
+    {(visibleActionError || state.error) && <p role="alert" className="text-sm text-red-700">{visibleActionError ?? state.error?.message}</p>}
     {state.refreshError && <p role="alert" className="text-sm">{state.refreshError.message}</p>}
     {state.canRetry && <Button disabled={state.busy || actionBusy} onClick={() => { void run(() => finishReview(session.retry)); }}>Opakovat stejný požadavek</Button>}
     {(state.needsReload || state.refreshError) && <Button variant="outline" disabled={state.busy || actionBusy} onClick={requestReload}>Znovu načíst evidenci</Button>}
@@ -146,6 +151,8 @@ function SharedManagerEvidenceDialog({ data, role, session, editorSessionKey, ac
   const editAction = canCorrect && {
     label: 'Upravit výkaz', opensEditor: true, disabled: blocked || correctionEvents.length !== round.timelogIds.length, run: () => {
       setSelectedCorrectionEvent(state.context.anchorEventId);
+      setSelectedCorrectionDate(undefined);
+      travelDraft.reset();
       setManagerPage('editor');
       setReviewingChanges(false);
       setReason('');
@@ -217,12 +224,21 @@ function SharedManagerEvidenceDialog({ data, role, session, editorSessionKey, ac
         </> : editingRound ? <>
           <ManagerCorrectionShell role={role} event={reviewEvent || correctionEvent} contractor={data.contractor} timelog={singleChange ?? correctionReport}
             reviewScope={reviewingChanges && changedReports.length > 1 ? { label: 'Společná evidence', reports: changedReports } : undefined}
-            reviewing={reviewingChanges} revised={disputed} page={managerPage} busy={actionBusy || state.busy}
-            primaryDisabled={locked || confirmClose || !state.dirty || (reviewingChanges && !annotationsReady)}
+            reviewing={reviewingChanges} revised={disputed}
+            travelOnly={reviewingChanges && changedReports.length > 0 && changedReports.every(report => isTravelOnlyCorrection(session.originalReport(report), report))}
+            page={managerPage} busy={actionBusy || state.busy}
+            primaryDisabled={locked || confirmClose || (!state.dirty && !travelDraft.incomplete) || (reviewingChanges && !annotationsReady)}
             onBack={requestClose} onPrimary={() => {
               if (reviewingChanges) {
                 void run(() => finishReview(() => session.transition('correct', { note: reason, affectedEventId })));
               } else {
+                if (travelDraft.incomplete) {
+                  setSelectedCorrectionEvent(travelDraft.incomplete.eventId);
+                  setSelectedCorrectionDate(travelDraft.incomplete.date);
+                  setManagerPage('editor');
+                  setActionError(INCOMPLETE_TIMELOG_TRAVEL_MESSAGE);
+                  return;
+                }
                 for (const report of frozen) {
                   try { serializeShiftReports([report]); }
                   catch (error) {
@@ -239,7 +255,7 @@ function SharedManagerEvidenceDialog({ data, role, session, editorSessionKey, ac
             {!reviewingChanges && managerPage === 'editor' && correctionEvents.length > 1 && <label className="block text-sm font-medium">
               Upravovaná směna
               <select className="mt-1 block w-full rounded-xl border border-[var(--nodu-border)] bg-transparent p-2" value={correctionEvent.supabaseId}
-                disabled={locked || confirmClose} onChange={e => setSelectedCorrectionEvent(e.target.value)}>
+                disabled={locked || confirmClose} onChange={e => { setSelectedCorrectionEvent(e.target.value); setSelectedCorrectionDate(undefined); }}>
                 {correctionEvents.map(event => <option key={event.supabaseId} value={event.supabaseId}>{event.name}</option>)}
               </select>
             </label>}
@@ -247,7 +263,8 @@ function SharedManagerEvidenceDialog({ data, role, session, editorSessionKey, ac
               <TimelogEvidenceSection timelog={correctionReport} originalReport={session.originalReport(correctionReport)}
                 event={correctionEvent} contractor={data.contractor} role={role} actorProfileId={actorProfileId}
                 editorSessionKey={editorSessionKey} busy={locked || confirmClose || !session.isEditable(correctionReport)} showReviewNoteEditor={false}
-                managerPage={managerPage} onManagerPageChange={setManagerPage} onChange={value => {
+                managerPage={managerPage} onManagerPageChange={setManagerPage} travelDraft={travelDraft}
+                selectedDate={selectedCorrectionDate} onSelectedDateChange={setSelectedCorrectionDate} onChange={value => {
                   session.edit(value);
                   setActionError(null);
                 }} />
@@ -271,6 +288,7 @@ function SharedManagerEvidenceDialog({ data, role, session, editorSessionKey, ac
                 {state.canRetry || state.needsReload ? <Button onClick={onClose}>Zavřít a ověřit později</Button>
                   : <Button onClick={() => {
                     session.discardCorrections();
+                    travelDraft.reset();
                     setConfirmClose(false);
                     setEditingRoundId(null);
                     setActionError(null);

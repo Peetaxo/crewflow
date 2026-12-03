@@ -10,6 +10,8 @@ const ERROR_MESSAGES = {
   timelog_correction_unauthorized: 'K úpravě tohoto výkazu nemáte oprávnění.',
   timelog_crew_note_read_only: 'Zachovejte původní poznámku crew i záznam, ke kterému patří.',
   timelog_incomplete: 'Doplňte platný čas od a do u všech záznamů hodin.',
+  timelog_travel_locked: 'Změněné cestovné může Crew potvrdit nebo vrátit s důvodem.',
+  timelog_travel_invalid: 'Zkontrolujte typ auta a kilometry zadané v jednotlivých dnech.',
   timelog_mutation_invalid: 'Výkaz obsahuje neplatné údaje nebo směny.',
   timelog_mutation_not_found: 'Výkaz už neexistuje nebo k němu nemáte přístup.',
   timelog_mutation_conflict: 'Výkaz se mezitím změnil. Obnovte data a zkuste to znovu.',
@@ -46,6 +48,7 @@ interface TimelogWriteRpcInput {
   expectedUpdatedAt: string | null;
   expectedStatus: TimelogStatus | null;
   km: number;
+  travel?: Timelog['travel'];
   note: string;
   days: Timelog['days'];
 }
@@ -161,6 +164,7 @@ export const saveTimelogAtomicRpc = async (
     p_expected_updated_at: input.expectedUpdatedAt,
     p_expected_status: input.expectedStatus,
     p_km: input.km,
+    ...(input.travel === undefined ? {} : { p_travel: input.travel }),
     p_note: input.note,
     p_status: input.status,
     p_days: normalizeDays(input.days),

@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 import { Button } from '../components/ui/button';
 import { useAuth } from '../app/providers/useAuth';
 import { useAppContext } from '../context/useAppContext';
-import { KM_RATE } from '../data';
+import { timelogTravelAmount, calculateTimelogTravel } from '../features/timelogs/services/timelog-travel';
 import { MEAL_CONFIG, ROLE_SHORT_LABELS } from '../constants';
 import { Contractor, Event, EventId, Timelog, TimelogDay } from '../types';
 import { calculateDayHours, calculateMealAllowance, calculateTotalHours, formatCurrency, formatShortDate, normalizeMealSelection } from '../utils';
@@ -517,14 +517,15 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
     const name = contractor?.name ?? 'Člen Crew';
     const hours = calculateTotalHours(timelog.days);
     const meals = calculateMealAllowance(timelog.days, { enabled: Boolean(event?.mealAllowanceEnabled) });
-    const amount = contractor && contractor.hasKnownRate !== false ? hours * contractor.rate + timelog.km * KM_RATE + meals : null;
+    const travel = calculateTimelogTravel(timelog);
+    const amount = contractor && contractor.hasKnownRate !== false ? hours * contractor.rate + travel.totalAmount + meals : null;
     const changes = buildTimelogChangeSummary(timelog);
     const showConfirmation = isCrewMineScope && timelog.status === 'pending_crew_confirmation' && changes.length > 0;
     const supplement = <>
       {event && renderApprovalAssignee(timelog, event)}
-      {(timelog.km > 0 || meals > 0) && <p className="mt-1 text-[11px] text-[color:var(--nodu-text-soft)]">
-        {timelog.km > 0 && `Cestovné ${timelog.km.toLocaleString('cs-CZ')} km`}
-        {timelog.km > 0 && meals > 0 && ' · '}
+      {(travel.totalKm > 0 || meals > 0) && <p className="mt-1 text-[11px] text-[color:var(--nodu-text-soft)]">
+        {travel.totalKm > 0 && `Cestovné ${travel.totalKm.toLocaleString('cs-CZ')} km`}
+        {travel.totalKm > 0 && meals > 0 && ' · '}
         {meals > 0 && `Stravné ${formatCurrency(meals)}`}
       </p>}
     </>;
@@ -802,7 +803,7 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
                 amountFor={report => {
                   const person = findContractor(report.contractorProfileId);
                   return !person || person.hasKnownRate === false ? null : calculateTotalHours(report.days) * person.rate
-                    + report.km * KM_RATE + calculateMealAllowance(report.days, { enabled: Boolean(group.event.mealAllowanceEnabled) });
+                    + timelogTravelAmount(report) + calculateMealAllowance(report.days, { enabled: Boolean(group.event.mealAllowanceEnabled) });
                 }}
                 personName={personName}
                 assigneeName={report => getTimelogApprovalAssigneeName(report, group.event, contractors)}
@@ -820,7 +821,7 @@ const TimelogsView = ({ scope = 'all' }: TimelogsViewProps) => {
             const totalAmount = group.timelogs.reduce((sum, timelog) => {
               const contractor = findContractor(timelog.contractorProfileId);
               if (!contractor) return sum;
-              return sum + (calculateTotalHours(timelog.days) * contractor.rate) + (timelog.km * KM_RATE) + calculateMealAllowance(timelog.days, { enabled: Boolean(group.event.mealAllowanceEnabled) });
+              return sum + (calculateTotalHours(timelog.days) * contractor.rate) + (timelogTravelAmount(timelog)) + calculateMealAllowance(timelog.days, { enabled: Boolean(group.event.mealAllowanceEnabled) });
             }, 0);
 
             return (

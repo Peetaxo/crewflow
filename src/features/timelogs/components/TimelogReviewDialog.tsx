@@ -76,7 +76,7 @@ export function ManagerReviewReport({ report, event, rate, showNote, role }: {
   return <>
     {role === 'crewhead' && report.crewConfirmationSnapshot?.confirmedAt && report.status === 'pending_ch' && <p className="report-success">
       <CircleCheck size={17} aria-hidden="true" />Potvrzeno Crew po úpravě</p>}
-    <ManagerReportSummary report={report} event={event} rate={rate} showNote={showNote} showMileage={classic} />
+    <ManagerReportSummary report={report} event={event} rate={rate} showNote={showNote} showMileage={classic} showTravelDays />
     {!classic && <ReportChangeHistory report={report} showNote={showNote} />}
   </>;
 }

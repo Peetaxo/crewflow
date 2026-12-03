@@ -1,3 +1,4 @@
+import { parseTimelogTravel } from '../features/timelogs/services/timelog-travel';
 import type { BudgetItem, BudgetPackage, Candidate, Client, Contractor, Event, FleetReservation, FleetVehicle, Invoice, Project, ReceiptItem, Timelog, TimelogApproval, TimelogDay } from '@/types';
 import type { Database, Json } from './database.types';
 import { normalizeMealSelection } from '../utils';
@@ -261,7 +262,9 @@ export function mapTimelogDay(row: TimelogDayRow): TimelogDay {
 }
 
 export function mapTimelog(row: TimelogRow, days: TimelogDayRow[] = []): Timelog {
+  const travel = parseTimelogTravel(row.travel, Number(row.km ?? 0));
   return {
+    ...(travel === undefined ? {} : { travel }),
     id: Number.NaN,
     eid: Number.NaN,
     contractorProfileId: row.contractor_id,

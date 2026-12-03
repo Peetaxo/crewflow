@@ -83,3 +83,22 @@ describe('correction detail', () => {
     expect(screen.queryByText('Interní poznámka')).toBeNull();
   });
 });
+
+it('shows vehicle and distance changes, the full report amount, and the loss of the company bonus', () => {
+  const before: Timelog = { ...original, days: original.days.map(day => ({ ...day, t: day.d === '2026-11-17' ? '17:00' : '16:00', meals: [] })), travel: [
+    { date: '2026-11-16', vehicle: 'company', km: 60 },
+    { date: '2026-11-17', vehicle: 'company', km: 50 },
+    { date: '2026-11-18', vehicle: 'personal', km: 40 },
+  ] };
+  const after: Timelog = { ...before, travel: [before.travel![0], { date: '2026-11-17', vehicle: 'personal', km: 70 }, before.travel![2]] };
+  render(<CorrectionPreview before={before} after={after} event={event} rate={250} />);
+  const financial = within(screen.getByRole('region', { name: 'Finanční dopad úprav' }));
+  expect(financial.getByText('6 390 Kč', { normalizer: value => value.replace(/\s/g, ' ') })).toBeVisible();
+  expect(financial.getByText('6 770 Kč', { normalizer: value => value.replace(/\s/g, ' ') })).toBeVisible();
+  expect(financial.getByText('−110 Kč')).toBeVisible();
+  expect(financial.getByText('+490 Kč')).toBeVisible();
+  const tuesday = within(screen.getByRole('region', { name: 'Cestovné · Úterý 17. 11.' }));
+  expect(tuesday.getByRole('row', { name: 'Typ auta Firemní auto Vlastní auto' })).toBeVisible();
+  expect(tuesday.getByRole('row', { name: 'Kilometry 50 km 70 km' })).toBeVisible();
+  expect(screen.getByText('Bonus za řízení platí od 100 km firemním autem za akci.')).toBeVisible();
+});

@@ -31,7 +31,7 @@
 .manager-report-fields small { color: var(--nodu-text-soft); font-size: 11px; }
 .manager-report-fields strong { font-weight: 600; }
 .mr-back, .mr-choice, .mr-remove, .mr-add, .mr-day-nav button,
-.mr-travel label, .mr-crew-note h4 { display: inline-flex; align-items: center; }
+.mr-crew-note h4 { display: inline-flex; align-items: center; }
 .mr-back, .mr-add { gap: 7px; }
 .mr-back { justify-self: start; min-height: 40px; color: var(--nodu-text-soft); font-size: 13px; }
 .mr-eyebrow {
@@ -44,7 +44,7 @@
 }
 .mr-subheading { display: grid; gap: 4px; }
 .mr-subheading h3 { margin: 0; font-size: 25px; font-weight: 700; letter-spacing: -1px; }
-.mr-subheading p, .mr-travel > span { color: var(--nodu-text-soft); font-size: 12px; }
+.mr-subheading p { color: var(--nodu-text-soft); font-size: 12px; }
 .mr-day-nav {
   display: grid;
   grid-template-columns: 44px minmax(0,1fr) 44px;
@@ -139,7 +139,7 @@
 @media (pointer: coarse) {
   .mr-touch-time { display: inline; color: var(--nodu-text); font-size: 13px; font-variant-numeric: tabular-nums; }
   .mr-times input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; }
-  .mr-travel input, .mr-add-date input, .mr-review-note textarea { font-size: 16px; }
+  .mr-add-date input, .mr-review-note textarea { font-size: 16px; }
 }
 .mr-times > strong { white-space: nowrap; font-size: 12px; }
 .mr-add {
@@ -175,9 +175,6 @@
 .mr-choice[data-active=true] { color: var(--nodu-success-text); background: var(--nodu-success-bg); }
 .mr-allowance { min-height: 27px; color: var(--nodu-text-soft); font-size: 12px; }
 .mr-allowance strong { color: var(--nodu-text); font-size: 13px; }
-.mr-travel { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.mr-travel label { flex: 1 1 110px; min-width: 0; gap: 7px; min-height: 37px; padding: 0 9px; border: 1px solid var(--mr-line); border-radius: 8px; font-size: 14px; }
-.mr-travel input { min-width: 0; width: 5ch; flex: 1; background: transparent; }
 .mr-crew-note, .mr-review-note { display: grid; gap: 5px; padding: 11px; border-radius: 11px; font-size: 13px; overflow-wrap: anywhere; }
 .mr-crew-note { background: var(--mr-soft); }
 .mr-crew-note h4 { gap: 6px; color: var(--nodu-text-soft); font-size: 12px; font-weight: 600; }
@@ -219,7 +216,7 @@
 .mr-times label input, .mr-touch-time { font-size: 14px; }
 .mr-times > strong { text-align: center; font-size: 13px; }
 .mr-segments .mr-add { min-height: 42px; border-color: transparent; background: transparent; color: var(--mr-brown); font-size: 13px; }
-.mr-day-meals, .mr-locked-day, .mr-manager-travel {
+.mr-day-meals, .mr-locked-day {
   margin-inline: 2px; border-top: 1px solid var(--mr-line); padding-top: 10px;
 }
 .mr-day-meals .mr-section-heading { padding-inline: 0; }
@@ -232,12 +229,8 @@
 .mr-locked-day { display: grid; gap: 8px; padding-top: 15px; font-size: 13px; }
 .mr-locked-day h4, .mr-crew-note h4 { display: flex; align-items: center; gap: 6px; color: var(--nodu-text); font-size: 13px; font-weight: 650; }
 .mr-locked-day p, .mr-crew-note p { color: var(--nodu-text-soft); white-space: pre-wrap; overflow-wrap: anywhere; }
-.mr-manager-travel .mr-travel { gap: 8px; margin-top: 6px; }
-.mr-manager-travel .mr-travel label { flex: 0 1 100px; }
-.mr-manager-travel strong { font-size: 13px; }
-.mr-manager-travel .mr-travel > strong:last-child { margin-left: auto; }
 @media (pointer: coarse) {
-  .mr-times label input, .mr-travel input { font-size: 16px; }
+  .mr-times label input { font-size: 16px; }
 }
 .mr-day-meals { margin-top: -6px; }
 @media (max-width: 360px) {

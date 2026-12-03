@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { useAppContext } from '../context/useAppContext';
 import { useAuth } from '../app/providers/useAuth';
 import { useIsMobile } from '../hooks/use-mobile';
-import { KM_RATE } from '../data';
+import { timelogTravelAmount } from '../features/timelogs/services/timelog-travel';
 import { appDataSource } from '../lib/app-config';
 import { MEAL_CONFIG, PHASE_CONFIG } from '../constants';
 import { calculateDayHours, calculateMealAllowance, calculateTotalHours, formatCurrency, formatDateRange, formatShortDate, getDatesBetween, getEventStatus, normalizeMealSelection } from '../utils';
@@ -384,7 +384,7 @@ const EventDetailView = ({ backLabel, occurrenceDate }: { backLabel?: string; oc
     const contractor = contractors.find((item) => item.profileId === timelog.contractorProfileId);
     return sum + (contractor ? calculateTotalHours(timelog.days) * contractor.rate + calculateMealAllowance(timelog.days, { enabled: mealAllowanceEnabled }) : 0);
   }, 0);
-  const totalTravelCost = eventTimelogs.reduce((sum, timelog) => sum + timelog.km * KM_RATE, 0);
+  const totalTravelCost = eventTimelogs.reduce((sum, timelog) => sum + timelogTravelAmount(timelog), 0);
   const totalReceiptCost = eventReceipts.reduce((sum, receipt) => sum + receipt.amount, 0);
   const days = event.scheduleVersion === 2 ? listEventDates(event) : getDatesBetween(event.startDate, event.endDate);
   const eventCrew = getEventCrew(event.supabaseId ?? event.id);
@@ -428,7 +428,7 @@ const EventDetailView = ({ backLabel, occurrenceDate }: { backLabel?: string; oc
   const visibleReceipts = isCrewRole ? myReceipts : eventReceipts;
   const myHours = myTimelogs.reduce((sum, timelog) => sum + calculateTotalHours(timelog.days), 0);
   const myMealAllowance = myTimelogs.reduce((sum, timelog) => sum + calculateMealAllowance(timelog.days, { enabled: mealAllowanceEnabled }), 0);
-  const myTravelCost = myTimelogs.reduce((sum, timelog) => sum + timelog.km * KM_RATE, 0);
+  const myTravelCost = myTimelogs.reduce((sum, timelog) => sum + timelogTravelAmount(timelog), 0);
   const myProjectedProfit = myHours * (currentContractor?.rate ?? 0) + myMealAllowance + myTravelCost;
   const pendingApplications = (detail.applications ?? [])
     .filter((application) => (
@@ -1736,7 +1736,7 @@ const EventDetailView = ({ backLabel, occurrenceDate }: { backLabel?: string; oc
                           {sharedApprovals.legacyOnly(eventApprovalTimelogs).map((timelog) => {
                             const contractor = contractors.find((item) => item.profileId === timelog.contractorProfileId);
                             const totalTimelogHours = calculateTotalHours(timelog.days);
-                            const amount = contractor ? totalTimelogHours * contractor.rate + timelog.km * KM_RATE + calculateMealAllowance(timelog.days, { enabled: mealAllowanceEnabled }) : 0;
+                            const amount = contractor ? totalTimelogHours * contractor.rate + timelogTravelAmount(timelog) + calculateMealAllowance(timelog.days, { enabled: mealAllowanceEnabled }) : 0;
                             const isActionable = isTimelogApprovalActionable(timelog, role, currentProfileId);
                             const approveAction = isActionable ? getTimelogApprovalAction(timelog) : null;
                             const approverName = getTimelogApprovalAssigneeName(timelog, event, contractors);

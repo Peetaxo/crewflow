@@ -71,7 +71,6 @@
 .report-shift-row:has(button) { position: relative; }
 .report-shift-row button { min-height: 44px; color: inherit; font-weight: 650; }
 .report-shift-row button::after { position: absolute; inset: 0; content: ''; }
-.report-mileage { display: flex; justify-content: space-between; gap: 8px; padding: 14px 2px 0; font-size: 13px; }
 .report-costs { margin-top: 16px; padding: 8px 2px 0; border-top: 2px solid var(--nodu-accent); font-variant-numeric: tabular-nums; }
 .report-costs > p { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--nodu-text-soft); min-height: 21px; font-size: 12px; }
 .report-costs strong { color: var(--nodu-text); font-weight: 600; }

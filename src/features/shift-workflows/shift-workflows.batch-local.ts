@@ -1,3 +1,4 @@
+import { parseTimelogTravel, sameTimelogTravel } from '../timelogs/services/timelog-travel';
 import { returnRoleAfterTransition } from '../timelogs/services/timelog-status-labels';
 import type { Timelog, TimelogApproval, TimelogStatus } from '../../types';
 import { canEditTimelog, correctionReviewStatus } from '../timelogs/services/timelog-permissions';
@@ -152,6 +153,13 @@ export function createLocalShiftBatchExecutor(deps: Dependencies) {
       for (const write of writes) {
         const target = selected.find((t) => t.supabaseId === write.id);
         if (!target || target.eventSupabaseId !== write.event_id) invalid();
+        if (target?.status === 'pending_crew_confirmation' && write.travel !== undefined
+          && !sameTimelogTravel(target.travel, write.travel)) denied('Crew může změnu cestovného potvrdit nebo odmítnout.');
+        const event = data.events.find(item => item.supabaseId === write.event_id);
+        if (write.travel?.length && !sameTimelogTravel(target?.travel, write.travel) && write.travel.some(entry =>
+          !(event && event.startDate <= entry.date && entry.date <= (event.endDate || event.startDate))
+            && !write.days.some(day => day.date === entry.date) && !target?.travel?.some(prior => prior.date === entry.date)
+        )) invalid('Jízda musí patřit do dne této akce.');
         for (const day of write.days) {
           if (reports.some((t) => t.supabaseId !== write.id && t.days.some((d) => d.id === day.id))) invalid('Záznam dne patří jinému výkazu.');
         }
@@ -168,7 +176,7 @@ export function createLocalShiftBatchExecutor(deps: Dependencies) {
       if (approvals.length > 1) invalid('Schválení výkazu není jednoznačné.');
       const approval = approvals[0];
       return { id: report.supabaseId!, event_id: report.eventSupabaseId!, contractor_id: report.contractorProfileId!,
-        status: report.status, updated_at: report.updatedAt!, km: report.km, note: report.note, review_note: report.reviewNote ?? null,
+        status: report.status, updated_at: report.updatedAt!, km: report.km, ...(report.travel === undefined ? {} : { travel: report.travel }), note: report.note, review_note: report.reviewNote ?? null,
         crew_confirmation_snapshot: meta.snapshot, crew_disputed_at: report.crewDisputedAt ?? null, submitted_at: meta.submittedAt, approved_at: meta.approvedAt,
         days: report.days.map((d) => { const meals = normalizeMealSelection(d); return {
           id: d.id!, date: d.d, time_from: d.f, time_to: d.t, day_type: d.type, note: d.note ?? '', meal: meals[0] ?? null, meals,
@@ -176,7 +184,7 @@ export function createLocalShiftBatchExecutor(deps: Dependencies) {
           updated_at: approval.updatedAt, approver_profile_id: approval.approverProfileId, approver_user_id: approval.approverUserId } : null };
     };
     const applyWrite = (report: Timelog, input?: ShiftReportPayload): Timelog => input ? { ...report,
-      km: input.km, note: input.note, days: input.days.map((d) => ({ id: d.id, d: d.date, f: d.time_from, t: d.time_to,
+      km: input.km, ...(input.travel === undefined ? {} : { travel: parseTimelogTravel(input.travel) }), note: input.note, days: input.days.map((d) => ({ id: d.id, d: d.date, f: d.time_from, t: d.time_to,
         type: d.day_type, note: d.note, meal: d.meal, meals: [...d.meals] })),
     } : report;
     let nextStatus: TimelogStatus | undefined;

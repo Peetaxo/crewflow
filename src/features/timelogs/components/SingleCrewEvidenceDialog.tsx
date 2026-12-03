@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { INCOMPLETE_TIMELOG_TRAVEL_MESSAGE, useTimelogTravelDraft } from '../hooks/useTimelogTravelDraft';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useApprovalBackSwipe } from '../../../hooks/useApprovalBackSwipe';
 import type { Contractor, Event, Timelog } from '../../../types';
@@ -32,6 +33,7 @@ interface Props {
 
 export function SingleCrewEvidenceDialog({ draft, event, contractor, busy, status, readOnly, fromMyReports, initialDate, feedback,
   onClose, onBackToReports = onClose, onChange, onSave, onSubmit, onDispute }: Props) {
+  const travelDraft = useTimelogTravelDraft();
   const [page, setPage] = useState<ManagerReportPage>('editor');
   const [date, setDate] = useState(initialDate);
   const proposal = draft.status === 'pending_crew_confirmation';
@@ -47,7 +49,14 @@ export function SingleCrewEvidenceDialog({ draft, event, contractor, busy, statu
     setReviewing(false);
     setPage('editor');
   };
+  const validateTravel = () => {
+    if (!travelDraft.incomplete) return true;
+    setValidation(INCOMPLETE_TIMELOG_TRAVEL_MESSAGE);
+    editDay(travelDraft.incomplete.date);
+    return false;
+  };
   const review = () => {
+    if (!validateTravel()) return;
     const error = getTimelogValidationError(draft);
     if (error) {
       setValidation(error.message);
@@ -70,7 +79,7 @@ export function SingleCrewEvidenceDialog({ draft, event, contractor, busy, statu
     else if (reviewing) onClose();
     else if (page !== 'editor') setPage('editor');
     else if (editingFromSummary) review();
-    else onClose();
+    else if (!travelDraft.incomplete || window.confirm('Zahodit rozepsanou jízdu?')) onClose();
   };
   const swipe = useApprovalBackSwipe<HTMLDivElement>(back, !busy);
 
@@ -89,9 +98,9 @@ export function SingleCrewEvidenceDialog({ draft, event, contractor, busy, statu
           backLabel={initialSummary && reviewing ? 'Zavřít výkaz' : editingFromSummary && page === 'editor' ? 'Zpět na souhrn výkazu' : undefined}
           onBack={back} busy={busy} onPrimary={!readOnly && canSubmitTimelog(draft, 'crew') ? primary : undefined}
           primaryLabel={primaryLabel} status={status}
-          secondaryActions={!readOnly && !reviewing && <button type="button" disabled={busy} onClick={onSave}>Uložit výkaz</button>}>
+          secondaryActions={!readOnly && !reviewing && <button type="button" disabled={busy} onClick={() => { if (validateTravel()) onSave(); }}>Uložit výkaz</button>}>
           {feedback}
-          {validation && <p role="alert" tabIndex={-1} ref={node => node?.focus()} className="rounded-xl bg-[var(--nodu-error-bg)] p-3 text-sm text-[var(--nodu-error-text)]">{validation}</p>}
+          {validation && (validation !== INCOMPLETE_TIMELOG_TRAVEL_MESSAGE || travelDraft.incomplete) && <p role="alert" tabIndex={-1} ref={node => node?.focus()} className="rounded-xl bg-[var(--nodu-error-bg)] p-3 text-sm text-[var(--nodu-error-text)]">{validation}</p>}
           <CrewReportNotice report={draft} />
           <TimelogCorrectionNotice report={draft} />
           {reviewing || readOnly ? <>
@@ -99,7 +108,7 @@ export function SingleCrewEvidenceDialog({ draft, event, contractor, busy, statu
               : <CrewReportReview report={draft} event={event} rate={contractor.hasKnownRate === false ? undefined : contractor.rate}
                 disabled={busy} onChange={onChange} onEditDay={next => { setEditingFromSummary(true); editDay(next); }} />}
             {reviewing && !readOnly && <p className="correction-next">Ke schválení odesíláte veškerou svou práci na této akci.</p>}
-          </> : <ManagerReportFields crew timelog={draft} event={event} contractor={contractor} busy={busy}
+          </> : <ManagerReportFields crew travelDraft={travelDraft} timelog={draft} event={event} contractor={contractor} busy={busy}
             managerPage={page} onManagerPageChange={setPage} selectedDate={date} onSelectedDateChange={setDate}
             onChange={next => { setValidation(''); onChange(next); }} />}
         </CrewEvidenceShell>}

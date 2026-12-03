@@ -9,6 +9,7 @@ import { mapInvoice } from '../../../lib/supabase-mappers';
 import { isSupabaseConfigured, supabase } from '../../../lib/supabase';
 import type { Contractor, Event, Invoice, ReceiptItem, Timelog } from '../../../types';
 import { calculateMealAllowance, calculateTotalHours } from '../../../utils';
+import { calculateTimelogTravel } from '../../timelogs/services/timelog-travel';
 import {
   advanceLifecycleSnapshotGeneration,
   getLifecycleSnapshotGeneration,
@@ -192,6 +193,15 @@ const findEvent = (events: Event[], id: number): Event | null => (
 
 const round2 = (value: number): number => Math.round(value * 100) / 100;
 
+function invoiceTravel(timelog: Timelog) {
+  if (!timelog.travel?.length) {
+    // Keep the existing whole-koruna rounding for the legacy local invoice flow.
+    return { km: round2(timelog.km), amountKm: Math.round(timelog.km * KM_RATE) };
+  }
+  const { totalKm, totalAmount } = calculateTimelogTravel(timelog);
+  return { km: totalKm, amountKm: totalAmount };
+}
+
 const uniqueSortedNumbers = (values: Iterable<number>): number[] => (
   Array.from(new Set(values)).sort((a, b) => a - b)
 );
@@ -333,12 +343,12 @@ const buildBillingBatches = (): BillingBatch[] => {
     const item = getItem(batch, jobNumber);
     const hours = round2(calculateTotalHours(timelog.days));
     const amountHours = Math.round(hours * contractor.rate);
-    const amountKm = Math.round(timelog.km * KM_RATE);
+    const { km, amountKm } = invoiceTravel(timelog);
 
     item.hours = round2(item.hours + hours);
     item.amountHours += amountHours;
-    item.km = round2(item.km + timelog.km);
-    item.amountKm += amountKm;
+    item.km = round2(item.km + km);
+    item.amountKm = round2(item.amountKm + amountKm);
     if (appDataSource === 'local' && event.mealAllowanceEnabled) {
       item.amountMeals += Math.round(calculateMealAllowance(timelog.days, { enabled: true }));
     }
@@ -382,7 +392,7 @@ const buildInvoiceFromBatch = (
   const hours = round2(itemList.reduce((sum, item) => sum + item.hours, 0));
   const hAmt = itemList.reduce((sum, item) => sum + item.amountHours, 0);
   const km = round2(itemList.reduce((sum, item) => sum + item.km, 0));
-  const kAmt = itemList.reduce((sum, item) => sum + item.amountKm, 0);
+  const kAmt = round2(itemList.reduce((sum, item) => sum + item.amountKm, 0));
   const mealAmt = itemList.reduce((sum, item) => sum + item.amountMeals, 0);
   const receiptAmt = itemList.reduce((sum, item) => sum + item.amountReceipts, 0);
   const primaryEventId = uniqueSortedNumbers(batch.eventIds)[0] ?? 0;
@@ -398,7 +408,7 @@ const buildInvoiceFromBatch = (
     kAmt,
     mealAmt,
     receiptAmt,
-    total: hAmt + kAmt + mealAmt + receiptAmt,
+    total: round2(hAmt + kAmt + mealAmt + receiptAmt),
     job: jobNumbers.join(', '),
     jobNumbers,
     items: appDataSource === 'local' ? itemList.map((item, itemIndex) => ({
@@ -411,7 +421,7 @@ const buildInvoiceFromBatch = (
       travel: item.amountKm,
       meals: item.amountMeals,
       receipts: item.amountReceipts,
-      total: item.amountHours + item.amountKm + item.amountMeals + item.amountReceipts,
+      total: round2(item.amountHours + item.amountKm + item.amountMeals + item.amountReceipts),
     })) : undefined,
     timelogIds: uniqueSortedNumbers(batch.timelogIds),
     receiptIds: uniqueSortedNumbers(batch.receiptIds),
@@ -437,8 +447,7 @@ const batchToPreview = (
         const event = timelog ? eventById.get(timelog.eid) : null;
         const hours = timelog ? round2(calculateTotalHours(timelog.days)) : 0;
         const amountHours = contractor ? Math.round(hours * contractor.rate) : 0;
-        const km = timelog ? round2(timelog.km) : 0;
-        const amountKm = Math.round(km * KM_RATE);
+        const { km, amountKm } = timelog ? invoiceTravel(timelog) : { km: 0, amountKm: 0 };
 
         return {
           timelogId,
@@ -472,7 +481,7 @@ const batchToPreview = (
         amountKm: item.amountKm,
         amountMeals: item.amountMeals,
         amountReceipts: item.amountReceipts,
-        totalAmount: item.amountHours + item.amountKm + item.amountMeals + item.amountReceipts,
+        totalAmount: round2(item.amountHours + item.amountKm + item.amountMeals + item.amountReceipts),
       };
     })
     .sort((a, b) => a.jobNumber.localeCompare(b.jobNumber));
@@ -480,7 +489,7 @@ const batchToPreview = (
   const totalHours = round2(items.reduce((sum, item) => sum + item.hours, 0));
   const totalKm = round2(items.reduce((sum, item) => sum + item.km, 0));
   const totalAmountHours = items.reduce((sum, item) => sum + item.amountHours, 0);
-  const totalAmountKm = items.reduce((sum, item) => sum + item.amountKm, 0);
+  const totalAmountKm = round2(items.reduce((sum, item) => sum + item.amountKm, 0));
   const totalAmountMeals = items.reduce((sum, item) => sum + item.amountMeals, 0);
   const totalAmountReceipts = items.reduce((sum, item) => sum + item.amountReceipts, 0);
 
@@ -496,7 +505,7 @@ const batchToPreview = (
     totalAmountKm,
     totalAmountMeals,
     totalAmountReceipts,
-    totalAmount: totalAmountHours + totalAmountKm + totalAmountMeals + totalAmountReceipts,
+    totalAmount: round2(totalAmountHours + totalAmountKm + totalAmountMeals + totalAmountReceipts),
   };
 };
 
@@ -585,12 +594,12 @@ const buildBatchFromSelection = (
     const item = getItem(jobNumber);
     const hours = round2(calculateTotalHours(timelog.days));
     const amountHours = Math.round(hours * contractor.rate);
-    const amountKm = Math.round(timelog.km * KM_RATE);
+    const { km, amountKm } = invoiceTravel(timelog);
 
     item.hours = round2(item.hours + hours);
     item.amountHours += amountHours;
-    item.km = round2(item.km + timelog.km);
-    item.amountKm += amountKm;
+    item.km = round2(item.km + km);
+    item.amountKm = round2(item.amountKm + amountKm);
     if (appDataSource === 'local' && event.mealAllowanceEnabled) {
       item.amountMeals += Math.round(calculateMealAllowance(timelog.days, { enabled: true }));
     }
@@ -989,8 +998,9 @@ const persistSupabaseGeneratedInvoice = async (
       const contractor = findContractorByIdentity(snapshot.contractors ?? [], timelog.contractorProfileId);
       return sum + Math.round(calculateTotalHours(timelog.days) * (contractor?.rate ?? 0));
     }, 0);
-    const km = round2(itemTimelogs.reduce((sum, timelog) => sum + timelog.km, 0));
-    const amountKm = itemTimelogs.reduce((sum, timelog) => sum + Math.round(timelog.km * KM_RATE), 0);
+    const travel = itemTimelogs.map(invoiceTravel);
+    const km = round2(travel.reduce((sum, report) => sum + report.km, 0));
+    const amountKm = round2(travel.reduce((sum, report) => sum + report.amountKm, 0));
     const amountReceipts = itemReceipts.reduce((sum, receipt) => sum + Math.round(receipt.amount), 0);
     return {
       job_number: jobNumber,
@@ -1000,7 +1010,7 @@ const persistSupabaseGeneratedInvoice = async (
       km,
       amount_km: amountKm,
       amount_receipts: amountReceipts,
-      total_amount: amountHours + amountKm + amountReceipts,
+      total_amount: round2(amountHours + amountKm + amountReceipts),
     };
   });
 

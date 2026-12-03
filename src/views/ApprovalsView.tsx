@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { useAuth } from '../app/providers/useAuth';
 import { useSharedApprovals } from '../features/shift-workflows/useSharedApprovals';
 import { useAppContext } from '../context/useAppContext';
-import { KM_RATE } from '../data';
+import { timelogTravelAmount, calculateTimelogTravel } from '../features/timelogs/services/timelog-travel';
 import { Contractor, Event, Timelog } from '../types';
 import { calculateDayHours, calculateTotalHours, formatCurrency, formatShortDate } from '../utils';
 import StatusBadge from '../components/shared/StatusBadge';
@@ -153,7 +153,7 @@ const ApprovalsView = () => {
                   </div>
                   <div className="ml-auto text-right">
                     <div className="text-base font-semibold text-[var(--nodu-text)]">{totalHours.toFixed(1)}h = {formatCurrency(totalHours * contractor.rate)}</div>
-                    {timelog.km > 0 && <div className="text-[10px] text-[var(--nodu-text-soft)]">+ {formatCurrency(timelog.km * KM_RATE)} cestovne</div>}
+                    {calculateTimelogTravel(timelog).totalKm > 0 && <div className="text-[10px] text-[var(--nodu-text-soft)]">+ {formatCurrency(timelogTravelAmount(timelog))} cestovne</div>}
                   </div>
                 </div>
                 <div className="mb-4 rounded-xl border border-[var(--nodu-border)] bg-[var(--nodu-paper-strong)] p-3">
@@ -186,7 +186,7 @@ const ApprovalsView = () => {
             const totalHours = group.tls.reduce((sum, timelog) => sum + calculateTotalHours(timelog.days), 0);
             const totalAmount = group.tls.reduce((sum, timelog) => {
               const contractor = findContractor(timelog.contractorProfileId);
-              return sum + (contractor ? calculateTotalHours(timelog.days) * contractor.rate + timelog.km * KM_RATE : 0);
+              return sum + (contractor ? calculateTotalHours(timelog.days) * contractor.rate + timelogTravelAmount(timelog) : 0);
             }, 0);
 
             return (
@@ -219,7 +219,7 @@ const ApprovalsView = () => {
                         </div>
                         <div className="flex gap-1">{Array.from(new Set(timelog.days.map((day) => day.type))).map((type) => <StatusBadge key={type} status={type} />)}</div>
                         <span className="text-[10px] text-[var(--nodu-text-soft)]">{timelog.days.length} {timelog.days.length === 1 ? 'den' : 'dny'}</span>
-                        <span className="ml-auto text-xs font-semibold text-[var(--nodu-text)]">{hours.toFixed(1)}h = {formatCurrency(hours * contractor.rate)}{timelog.km > 0 ? ` + ${formatCurrency(timelog.km * KM_RATE)} km` : ''}</span>
+                        <span className="ml-auto text-xs font-semibold text-[var(--nodu-text)]">{hours.toFixed(1)}h = {formatCurrency(hours * contractor.rate)}{calculateTimelogTravel(timelog).totalKm > 0 ? ` + ${formatCurrency(timelogTravelAmount(timelog))} km` : ''}</span>
                         {isActionable && (
                           <button
                             type="button"

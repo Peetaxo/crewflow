@@ -1,9 +1,10 @@
 import { Fragment } from 'react';
 import { MEAL_CONFIG, PHASE_CONFIG } from '../../../constants';
-import { KM_RATE } from '../../../data';
 import type { Event, Timelog } from '../../../types';
 import { calculateDayHours, calculateMealAllowance, calculateTotalHours, normalizeMealSelection } from '../../../utils';
 import { getTimelogStatusLabel } from '../services/timelog-status-labels';
+import { timelogTravelAmount } from '../services/timelog-travel';
+import { TimelogTravelSummary } from './TimelogTravel';
 import { approvalPeriod, displayTimelogHours, displayTimelogMoney, reportDayLabel } from './timelog-summary-format';
 
 function countLabel(n: number, one: string, few: string, many: string) {
@@ -60,13 +61,12 @@ export function ReportSummaryTable({ report, event, showNote, onEditDay }: Summa
 
 type CostProps = { report: Timelog; event: Event; rate?: number };
 
-export function ReportCostTotal({ report, event, rate, showWorkAmount = true, showTravelAmount = true }: CostProps & { showWorkAmount?: boolean; showTravelAmount?: boolean }) {
+export function ReportCostTotal({ report, event, rate, showWorkAmount = true }: CostProps & { showWorkAmount?: boolean }) {
   const hours = calculateTotalHours(report.days);
-  const travel = report.km * KM_RATE;
+  const travel = timelogTravelAmount(report);
   const meals = calculateMealAllowance(report.days, { enabled: Boolean(event.mealAllowanceEnabled) });
   return <div className="report-costs">
     {rate !== undefined && <p><span>{displayTimelogHours(hours)} × {displayTimelogMoney(rate)}/h</span>{showWorkAmount && <strong>{displayTimelogMoney(hours * rate)}</strong>}</p>}
-    {showTravelAmount && travel > 0 && <p><span>Cestovné · {report.km.toLocaleString('cs-CZ')} km</span><strong>{displayTimelogMoney(travel)}</strong></p>}
     {meals > 0 && <p><span>Stravné</span><strong>{displayTimelogMoney(meals)}</strong></p>}
     {rate !== undefined && <p className="report-price"><span>Celkem včetně náhrad</span><strong>{displayTimelogMoney(hours * rate + travel + meals)}</strong></p>}
   </div>;
@@ -77,11 +77,11 @@ export function ReportNote({ note }: { note: string }) {
   return <section className="report-note"><h3>Poznámka k celému výkazu</h3><p>{note}</p></section>;
 }
 
-export function ManagerReportSummary({ report, event, rate, showNote, onEditDay, showMileage = false, showReportNote = true }: CostProps & SummaryTableProps & { showMileage?: boolean; showReportNote?: boolean }) {
+export function ManagerReportSummary({ report, event, rate, showNote, onEditDay, showMileage = false, showReportNote = true, showTravelDays = false }: CostProps & SummaryTableProps & { showMileage?: boolean; showReportNote?: boolean; showTravelDays?: boolean }) {
   return <section aria-label="Souhrn hodin" className="report-summary">
     <ReportSummaryTable report={report} event={event} showNote={showNote} onEditDay={onEditDay} />
-    {showMileage && <p className="report-mileage"><span>Cestovné za celý výkaz</span><strong>{report.km.toLocaleString('cs-CZ')} km · {displayTimelogMoney(report.km * KM_RATE)}</strong></p>}
-    <ReportCostTotal report={report} event={event} rate={rate} showWorkAmount={!showMileage} showTravelAmount={!showMileage} />
+    <TimelogTravelSummary report={report} showDays={showTravelDays} />
+    <ReportCostTotal report={report} event={event} rate={rate} showWorkAmount={!showMileage} />
     {showNote && showReportNote && <ReportNote note={report.note} />}
   </section>;
 }

@@ -8,7 +8,7 @@ import { addAmounts, addCrewCosts, emptyCrewCosts, knownAmount, priceApprovedLog
 export type EventHoursInput = {
   event: Pick<Event, 'name' | 'job' | 'mealAllowanceEnabled'>;
   // Both local detail and the remote snapshot scope reports and receipts to the selected event.
-  timelogs: (Pick<Timelog, 'status' | 'days' | 'contractorProfileId'> & { id: string | number; km: number | null; captured?: CapturedCosts | null })[];
+  timelogs: (Pick<Timelog, 'status' | 'days' | 'contractorProfileId' | 'travel'> & { id: string | number; km: number | null; captured?: CapturedCosts | null })[];
   crewAssignments: Pick<EventCrewAssignment, 'contractorProfileId' | 'name'>[];
   hasExplicitRoster?: boolean;
   contractors: (Pick<Contractor, 'profileId' | 'name' | 'hasKnownRate'> & { rate: number | null })[];
@@ -108,7 +108,7 @@ export function buildEventHoursReport({ event, timelogs, crewAssignments, contra
 
     const profile = log.contractorProfileId ? profiles.get(log.contractorProfileId) : undefined;
     const profileRate = profile?.hasKnownRate === false ? null : knownAmount(profile?.rate);
-    const priced = priceApprovedLog(minutes, meals, log.km, profileRate, log.captured);
+    const priced = priceApprovedLog(minutes, meals, log, profileRate);
     const person: PersonHours = people.get(key) ?? {
       name: member.name,
       minutes: 0, shifts: [], rate: priced.rate, costs: emptyCrewCosts(),

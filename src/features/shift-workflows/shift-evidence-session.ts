@@ -1,3 +1,4 @@
+import { parseTimelogTravel, sameTimelogTravel } from '../timelogs/services/timelog-travel';
 import { returnRoleAfterTransition } from '../timelogs/services/timelog-status-labels';
 import { canEditTimelog } from '../timelogs/services/timelog-permissions';
 import { getActiveTimelogApproval } from '../timelogs/services/timelog-approval-state';
@@ -78,7 +79,7 @@ export function createShiftEvidenceSession(options: {
       return { ...report, returnedByRole: returnRoleAfterTransition(report, raw.status), status: raw.status, updatedAt: raw.updated_at, submittedAt: raw.submitted_at ?? undefined,
         crewDisputedAt: raw.crew_disputed_at ?? undefined, approvedAt: raw.approved_at ?? undefined, reviewNote: raw.review_note ?? '',
         crewConfirmationSnapshot: mapTimelogConfirmationSnapshot(raw.crew_confirmation_snapshot, raw),
-        ...(changedSince ? {} : { km: raw.km, note: raw.note, days: raw.days.map((d) => ({
+        ...(changedSince ? {} : { km: raw.km, note: raw.note, ...(raw.travel == null ? {} : { travel: parseTimelogTravel(raw.travel, raw.km) }), days: raw.days.map((d) => ({
           id: d.id, d: d.date, f: d.time_from, t: d.time_to, type: d.day_type, note: d.note, meal: d.meal, meals: [...d.meals],
         })) }) };
     });
@@ -157,12 +158,15 @@ export function createShiftEvidenceSession(options: {
       assertAvailable();
       const original = state.context.timelogs.find((t) => t.supabaseId === next.supabaseId);
       if (!original || !canEdit(original) || (state.busy && state.busyKind !== 'save')) throw new ShiftWorkflowError('denied', 'Tuto část evidence nyní nelze upravit.');
+      if (state.cohort === 'confirmation' && !sameTimelogTravel(original.travel, next.travel)) {
+        throw new ShiftWorkflowError('invalid', 'Změněné cestovné může Crew potvrdit nebo vrátit s důvodem.');
+      }
       if (options.role !== 'crew' && !correctionOriginals.has(original.supabaseId!)) {
         correctionOriginals.set(original.supabaseId!, original);
       }
       revisions.set(original.supabaseId!, revisions.get(original.supabaseId!)! + 1);
       publish({ context: { ...state.context, timelogs: state.context.timelogs.map((t) => t !== original ? t : {
-        ...original, days: structuredClone(next.days), km: next.km, note: options.role === 'crew' ? next.note : original.note,
+        ...original, days: structuredClone(next.days), km: next.km, ...(next.travel === undefined ? {} : { travel: parseTimelogTravel(next.travel, next.km) }), note: options.role === 'crew' ? next.note : original.note,
       }) }, error: null });
     },
     setCohort: (cohort: ShiftDraftCohort) => {

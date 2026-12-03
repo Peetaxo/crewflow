@@ -1,6 +1,6 @@
 import { differenceInCalendarDays, format, parseISO } from 'date-fns';
 import type { Contractor, Event, Invoice, Timelog } from '../../../types';
-import { KM_RATE } from '../../../data';
+import { timelogTravelAmount } from '../../timelogs/services/timelog-travel';
 import { calculateMealAllowance, calculateTotalHours } from '../../../utils';
 import { hasApprovedHours } from '../../timelogs/services/timelog-approval-state';
 
@@ -57,6 +57,6 @@ export const findCrewTimelogEvent = (timelog: Timelog, events: Event[]) => (
 
 export const calculateCrewTimelogEstimate = (timelog: Timelog, contractor: Contractor, event?: Event) => (
   Math.round(calculateTotalHours(timelog.days) * contractor.rate)
-  + Math.round(timelog.km * KM_RATE)
+  + Math.round(timelogTravelAmount(timelog))
   + Math.round(calculateMealAllowance(timelog.days, { enabled: Boolean(event?.mealAllowanceEnabled) }))
 );

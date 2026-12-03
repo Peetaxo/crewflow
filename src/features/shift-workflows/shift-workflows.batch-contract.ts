@@ -1,3 +1,5 @@
+import { sameTimelogTravel, timelogTravelFitsStorage, timelogTravelSchema } from '../timelogs/services/timelog-travel';
+import type { TimelogTravelEntry } from '../../types';
 import { format, isValid, parseISO } from 'date-fns';
 import { z } from 'zod';
 import { mapTimelogConfirmationSnapshot } from '../timelogs/services/timelog-confirmation-snapshot';
@@ -32,7 +34,7 @@ const receiptDay = dayFields.extend({
 });
 const report = z.object({ id: uuid, event_id: uuid, expected_updated_at: timestamp, expected_status: status,
   km: z.number().finite().nonnegative().max(99999999.99).refine((v) => Number(v.toFixed(2)) === v),
-  note: z.string(), days: z.array(day).max(500) }).strict();
+  travel: timelogTravelSchema.optional(), note: z.string(), days: z.array(day).max(500) }).strict();
 const targets = z.array(z.object({ id: uuid, expected_updated_at: timestamp, expected_status: status }).strict()).min(1).max(200);
 const common = { requestId: uuid, workflowId: uuid.nullable(), contractorProfileId: uuid };
 const commandSchema = z.union([
@@ -40,7 +42,7 @@ const commandSchema = z.union([
     timelogs: z.array(report).min(1).max(200) }).strict(),
   z.object({ ...common, kind: z.literal('transition'), roundId: uuid, expectedRoundUpdatedAt: timestamp,
     action: z.enum(['handoff', 'approve', 'return', 'correct', 'confirm', 'dispute']), note: z.string(), affectedEventId: uuid.nullable(),
-    confirmationTarget: z.literal('pending_coo').optional(), billingQuoteId: uuid.optional(), targets, corrections: z.array(report).min(1).max(200).nullable() }).strict(),
+    confirmationTarget: z.literal('pending_coo').optional(), includeTravel: z.literal(true).optional(), billingQuoteId: uuid.optional(), targets, corrections: z.array(report).min(1).max(200).nullable() }).strict(),
 ]);
 const complete = (rows: z.infer<typeof report>[]) => rows.every((t) => {
   try {
@@ -49,7 +51,8 @@ const complete = (rows: z.infer<typeof report>[]) => rows.every((t) => {
   } catch { return false; }
 });
 const validReports = (rows: z.infer<typeof report>[]) => unique(rows.map((t) => t.id)) && unique(rows.map((t) => t.event_id))
-  && unique(rows.flatMap((t) => t.days.map((d) => d.id))) && rows.every((t) => t.expected_status === 'draft' || t.days.length > 0);
+  && unique(rows.flatMap((t) => t.days.map((d) => d.id))) && rows.every(t => (t.expected_status === 'draft' || t.days.length > 0)
+    && (t.travel === undefined || timelogTravelFitsStorage(t.km, t.travel)));
 
 /** Runtime validation is repeated at the writer boundary, not just in UI builders. */
 export function assertShiftBatchCommand(value: unknown): asserts value is ShiftBatchCommand {
@@ -84,7 +87,7 @@ const round = z.object({ id: uuid, workflow_id: uuid.nullable(), contractor_id: 
   event_ids: z.array(uuid).min(1).refine(unique), timelog_ids: z.array(uuid).min(1).refine(unique),
   note: z.string(), updated_at: timestamp }).strict();
 const receiptReport = z.object({ id: uuid, event_id: uuid, contractor_id: uuid, status, updated_at: timestamp,
-  km: z.number().finite().nonnegative(), note: z.string(), review_note: z.string().nullable(),
+  km: z.number().finite().nonnegative(), travel: timelogTravelSchema.nullish(), note: z.string(), review_note: z.string().nullable(),
   crew_disputed_at: timestamp.nullable().optional(), crew_confirmation_snapshot: z.unknown().refine((v) => v !== undefined), submitted_at: timestamp.nullable(), approved_at: timestamp.nullable(),
   days: z.array(receiptDay).max(500), approval: z.object({ id: uuid, approval_round_id: uuid, status: z.enum(['pending', 'approved', 'returned']),
     updated_at: timestamp, approver_profile_id: uuid, approver_user_id: uuid }).strict().nullable(),
@@ -93,7 +96,8 @@ const receipt = z.object({ request_id: uuid, workflow_id: uuid.nullable(), round
   timelogs: z.array(receiptReport).min(1).max(200) }).strict();
 // The app predates strictNullChecks; make successfully validated keys required
 // at this boundary rather than spreading Zod's optional inferred keys downstream.
-export type ShiftReceiptTimelog = Omit<Required<z.infer<typeof receiptReport>>, 'crew_disputed_at'> & {
+export type ShiftReceiptTimelog = Omit<Required<z.infer<typeof receiptReport>>, 'crew_disputed_at' | 'travel'> & {
+  travel?: TimelogTravelEntry[] | null;
   crew_disputed_at?: string | null;
   days: Required<z.infer<typeof day>>[];
   approval: Required<NonNullable<z.infer<typeof receiptReport>['approval']>> | null;
@@ -114,7 +118,8 @@ function isLater(next: string, previous: string): boolean {
   return values[0] > values[1];
 }
 
-function matchesWrittenValues(saved: ShiftReceiptTimelog, input: { km: number; note: string; days: z.infer<typeof day>[] }): boolean {
+function matchesWrittenValues(saved: ShiftReceiptTimelog, input: { km: number; note: string; travel?: TimelogTravelEntry[]; days: z.infer<typeof day>[] }): boolean {
+  if (input.travel !== undefined && (saved.travel == null || !sameTimelogTravel(saved.travel, input.travel))) return false;
   if (saved.km !== input.km || saved.note !== input.note || saved.days.length !== input.days.length) return false;
   return input.days.every((d) => {
     const actual = saved.days.find((v) => v.id === d.id);

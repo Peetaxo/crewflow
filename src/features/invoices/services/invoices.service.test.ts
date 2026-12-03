@@ -246,9 +246,22 @@ describe('invoices.service billing batches', () => {
     expect(safeSelectSource).toContain("throw new Error('Faktury se nepodařilo načíst.')");
   });
 
-  it.each([false, true])('creates one LOCAL invoice batch with exact project amounts, meals enabled=$withMeals', async (withMeals) => {
+  it.each([
+    { withMeals: false, dailyTravel: false },
+    { withMeals: true, dailyTravel: false },
+    { withMeals: true, dailyTravel: true },
+  ])('creates a LOCAL invoice with exact project amounts, meals=$withMeals and daily travel=$dailyTravel', async ({ withMeals, dailyTravel }) => {
     let snapshot = { ...createSnapshot(), events: createSnapshot().events.map((event) => ({ ...event, mealAllowanceEnabled: withMeals })) };
     snapshot.timelogs.forEach((timelog) => { timelog.days[0].meals = ['obed']; });
+    if (dailyTravel) {
+      snapshot = { ...snapshot, timelogs: snapshot.timelogs.map(timelog => ({
+        ...timelog,
+        travel: [
+          { date: timelog.days[0].d, vehicle: 'company', km: 60 },
+          { date: timelog.days[0].d, vehicle: 'personal', km: 2.45 },
+        ],
+      })) };
+    }
     const markTimelogsAsInvoiced = vi.fn();
     const markReceiptsAsAttached = vi.fn();
 
@@ -330,13 +343,14 @@ describe('invoices.service billing batches', () => {
     expect(created[0].receiptIds).toEqual([11]);
     expect(created[0].hours).toBe(17);
     expect(created[0].hAmt).toBe(4250);
-    expect(created[0].kAmt).toBe(50);
+    expect(created[0].km).toBe(dailyTravel ? 134.9 : 10);
+    expect(created[0].kAmt).toBe(dailyTravel ? 84.30 : 50);
     expect(created[0].receiptAmt).toBe(300);
     expect(created[0].mealAmt).toBe(withMeals ? 600 : 0);
-    expect(created[0].total).toBe(withMeals ? 5200 : 4600);
+    expect(created[0].total).toBe(dailyTravel ? 5234.30 : withMeals ? 5200 : 4600);
     expect(created[0].items).toEqual([
-      { id: expect.any(String), jobNumber: 'AK001', eventSupabaseId: 'event-uuid-1', work: 2500, travel: 50, meals: withMeals ? 350 : 0, receipts: 0, total: withMeals ? 2900 : 2550 },
-      { id: expect.any(String), jobNumber: 'AK002', eventSupabaseId: 'event-uuid-2', work: 1750, travel: 0, meals: withMeals ? 250 : 0, receipts: 300, total: withMeals ? 2300 : 2050 },
+      { id: expect.any(String), jobNumber: 'AK001', eventSupabaseId: 'event-uuid-1', work: 2500, travel: dailyTravel ? 67.15 : 50, meals: withMeals ? 350 : 0, receipts: 0, total: dailyTravel ? 2917.15 : withMeals ? 2900 : 2550 },
+      { id: expect.any(String), jobNumber: 'AK002', eventSupabaseId: 'event-uuid-2', work: 1750, travel: dailyTravel ? 17.15 : 0, meals: withMeals ? 250 : 0, receipts: 300, total: dailyTravel ? 2317.15 : withMeals ? 2300 : 2050 },
     ]);
     expect(snapshot.invoices).toHaveLength(1);
     expect(markTimelogsAsInvoiced).toHaveBeenCalledWith([1, 2]);

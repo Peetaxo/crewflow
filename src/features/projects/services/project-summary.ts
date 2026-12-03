@@ -2,6 +2,7 @@ import { KM_RATE } from '../../../data';
 import type { AppDataSnapshot } from '../../../lib/app-data';
 import type { Event, Invoice, Project, ReceiptItem, Timelog } from '../../../types';
 import { calculateMealAllowance, calculateTotalHours } from '../../../utils';
+import { timelogTravelAmount } from '../../timelogs/services/timelog-travel';
 import { getProjectWorkPhases, type ProjectWorkPhases } from './project-work-phases';
 
 export type ProjectPeriod = { startDate: string; endDate: string };
@@ -179,7 +180,7 @@ export const getProjectSummary = (projectId: string, snapshot: ProjectSummarySna
     if (hours > 0 && !hasRate) hasMissingRates = true;
     const timelogCosts = costs(
       hasRate ? hours * rate : 0,
-      timelog.km * KM_RATE,
+      timelog.travel?.length ? timelogTravelAmount(timelog) : timelog.km * KM_RATE,
       calculateMealAllowance(timelog.days, { enabled: Boolean(expenseEvent(timelog)?.mealAllowanceEnabled) }),
     );
     unlinkedWork.push({ timelog, amount: timelogCosts.work });

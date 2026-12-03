@@ -46,6 +46,21 @@ describe('atomic shift batch writer', () => {
     });
     expect(h.localWrite).not.toHaveBeenCalled();
   });
+  it('requires exact daily mileage in an opted-in receipt', async () => {
+    const h = harness();
+    const cmd = command();
+    cmd.timelogs[0].travel = [{ date: '2026-09-23', vehicle: 'company', km: 100 }];
+    await expect(h.write(scope, cmd, () => {})).rejects.toMatchObject({ kind: 'ambiguous' });
+    expect(h.rpc).toHaveBeenLastCalledWith('save_shift_workflow_drafts_atomic', expect.objectContaining({ p_include_travel: true }));
+
+    const receipt = result();
+    h.rpc.mockResolvedValueOnce({ data: {
+      ...receipt, timelogs: [{ ...receipt.timelogs[0], travel: cmd.timelogs[0].travel }, receipt.timelogs[1]],
+    } as typeof receipt, error: null });
+    await expect(h.write(scope, cmd, () => {})).resolves.toMatchObject({
+      timelogs: [expect.objectContaining({ travel: cmd.timelogs[0].travel }), expect.objectContaining({ id: cmd.timelogs[1].id })],
+    });
+  });
   it('isolates the explicit local adapter, including when remote client is absent', async () => {
     const h = harness(); const local = { ...scope, source: 'local' as const };
     await h.write(local, command(), () => {}); expect(h.rpc).not.toHaveBeenCalled(); expect(h.localWrite).toHaveBeenCalledOnce();

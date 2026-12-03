@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Timelog, TimelogChangeSnapshot, TimelogDay, TimelogRevisionValues } from '../../../types';
+import { sortTimelogTravel, timelogTravelSchema } from './timelog-travel';
 import { normalizeMealSelection } from '../../../utils';
 
 const phase = z.enum(['pripravy', 'instal', 'provoz', 'deinstal']);
@@ -15,8 +16,9 @@ const valuesSchema = z.object({
     const meals = normalizeMealSelection(day);
     return { id: day.id, d: day.d, f: day.f, t: day.t, type: day.type, meals, meal: meals[0] ?? null, note: day.note ?? '' };
   })),
+  travel: timelogTravelSchema.optional(),
   km: z.number().finite().nonnegative(), note: z.string(),
-}).transform(({ days, km, note }): TimelogRevisionValues => ({ days, km, note }));
+}).transform(({ days, km, note, travel }): TimelogRevisionValues => ({ days, km, note, ...(travel === undefined ? {} : { travel: sortTimelogTravel(travel) }) }));
 const snapshotSchema = z.object({
   changedAt: timestamp, before: valuesSchema, previousProposal: valuesSchema.optional(),
   reason: z.string().optional(), disputeReason: z.string().optional(),
@@ -26,6 +28,7 @@ const snapshotSchema = z.object({
 const storedSchema = z.object({
   presentation: snapshotSchema.optional(),
   id: z.string(), event_id: z.string(), contractor_id: z.string(),
+  travel: timelogTravelSchema.nullish(),
   km: z.number().finite().nonnegative().nullable(), note: z.string().nullable(),
   days: z.array(z.object({
     id: z.string(), date, time_from: z.string().nullable(), time_to: z.string().nullable(), day_type: phase,
@@ -38,8 +41,8 @@ const normalizedDay = (day: TimelogDay): TimelogDay => {
   return { ...day, meals, meal: meals[0] ?? null, note: day.note ?? '' };
 };
 
-const reportValues = ({ days, km, note }: TimelogRevisionValues): TimelogRevisionValues => ({
-  days: days.map(normalizedDay), km, note,
+const reportValues = ({ days, km, note, travel }: TimelogRevisionValues): TimelogRevisionValues => ({
+  days: days.map(normalizedDay), km, note, ...(travel === undefined ? {} : { travel: sortTimelogTravel(travel) }),
 });
 
 /** A revised proposal compares against Crew’s original while each history row compares adjacent versions. */
@@ -82,7 +85,7 @@ export function mapTimelogConfirmationSnapshot(value: unknown, current: {
     // Compatibility value for the existing difference view, not an audit time.
     // The immutable action row, not this before image, owns the correction time.
     changedAt: current.updated_at,
-    before: { km: stored.data.km ?? 0, note: stored.data.note ?? '', days: stored.data.days.map((d) => normalizedDay({
+    before: { km: stored.data.km ?? 0, note: stored.data.note ?? '', ...(stored.data.travel == null ? {} : { travel: sortTimelogTravel(stored.data.travel) }), days: stored.data.days.map((d) => normalizedDay({
       id: d.id, d: d.date, f: d.time_from ?? '', t: d.time_to ?? '', type: d.day_type,
       meal: d.meal, meals: d.meals, note: d.note ?? '',
     })) },

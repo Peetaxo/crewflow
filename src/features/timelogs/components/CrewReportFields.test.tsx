@@ -95,3 +95,33 @@ it('retains existing interval notes and keeps day notes with the date when delet
   fireEvent.click(screen.getByRole('button', { name: 'Odebrat úsek 1' }));
   expect(changed.mock.lastCall?.[0].days[0]).toMatchObject({ d, f: '', t: '', note: 'První poznámka\nDruhá poznámka' });
 });
+
+it('records each vehicle for the selected date and keeps incomplete entries out of the report', () => {
+  const changed = vi.fn();
+  function Editor() {
+    const [report, setReport] = useState(initial);
+    return <ManagerReportFields crew timelog={report} event={event} contractor={person}
+      onChange={next => { changed(next); setReport(next); }} />;
+  }
+  render(<Editor />);
+  fireEvent.change(screen.getByLabelText('Ujeté kilometry'), { target: { value: '60,5' } });
+  expect(changed).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByLabelText('Další den'));
+  expect(screen.getByLabelText('Ujeté kilometry')).toHaveValue('');
+  fireEvent.click(screen.getByLabelText('Předchozí den'));
+  expect(screen.getByLabelText('Ujeté kilometry')).toHaveValue('60,5');
+  fireEvent.change(screen.getByRole('combobox', { name: 'Typ auta' }), { target: { value: 'company' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Přidat jízdu' }));
+  fireEvent.change(screen.getByRole('combobox', { name: 'Typ auta 2' }), { target: { value: 'personal' } });
+  fireEvent.change(screen.getByLabelText('Ujeté kilometry 2'), { target: { value: '12' } });
+  expect(changed.mock.lastCall?.[0]).toMatchObject({ km: 0, days: [], travel: [
+    { date: '2026-07-13', vehicle: 'company', km: 60.5 },
+    { date: '2026-07-13', vehicle: 'personal', km: 12 },
+  ] });
+  fireEvent.click(screen.getByLabelText('Další den'));
+  expect(screen.getByRole('combobox', { name: 'Typ auta' })).toHaveValue('');
+  fireEvent.click(screen.getByLabelText('Předchozí den'));
+  expect(screen.getByLabelText('Ujeté kilometry')).toHaveValue('60,5');
+  fireEvent.click(screen.getByRole('button', { name: 'Odebrat jízdu 2' }));
+  expect(changed.mock.lastCall?.[0].travel).toEqual([{ date: '2026-07-13', vehicle: 'company', km: 60.5 }]);
+});

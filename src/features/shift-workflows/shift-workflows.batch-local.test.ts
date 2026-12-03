@@ -261,6 +261,37 @@ describe('frozen local rounds and approval lifecycle', () => {
     expect(f.data.timelogs[0].crewConfirmationSnapshot?.before.note).toBe('report note');
   });
 
+  it('records daily travel across proposals and prevents overwriting travel while Crew confirms', () => {
+    const f = fixture();
+    const input = f.draft('submit');
+    const original = input.timelogs[0];
+    const date = original.days[0].date;
+    original.travel = [{ date, vehicle: 'company', km: 100 }];
+    const submitted = parseShiftBatchResult(f.store.executeBatch(crew, input), input);
+    expect(submitted.timelogs.find(t => t.id === original.id)?.travel).toEqual(original.travel);
+
+    const correction = f.transition('correct');
+    const proposal = correction.corrections!.find(t => t.id === original.id)!;
+    proposal.travel = [{ date, vehicle: 'personal', km: 70 }];
+    const corrected = parseShiftBatchResult(f.store.executeBatch(ch, correction), correction);
+    expect(corrected.timelogs.find(t => t.id === original.id)).toMatchObject({
+      travel: proposal.travel,
+      crew_confirmation_snapshot: { presentation: { before: { travel: original.travel },
+        revisions: [{ before: { travel: original.travel }, after: { travel: proposal.travel } }] } },
+    });
+
+    const frozen = canonicalizeLocalShiftData(f.data).timelogs.filter(t => corrected.round!.timelogIds.includes(t.supabaseId!));
+    const attemptedSave: ShiftDraftCommand = { kind: 'save', requestId: uuid(4009), workflowId, contractorProfileId: profile,
+      roundId: corrected.round!.id, anchorEventId: eventId(1), timelogs: serializeShiftReports(frozen) };
+    attemptedSave.timelogs.find(t => t.id === original.id)!.travel = [];
+    expect(() => f.store.executeBatch(crew, attemptedSave)).toThrow('Crew může změnu cestovného potvrdit nebo odmítnout.');
+
+    const confirmation = f.transition('confirm');
+    const confirmed = parseShiftBatchResult(f.store.executeBatch(crew, confirmation), confirmation);
+    expect(confirmed.round?.status).toBe('pending_ch');
+    expect(confirmed.timelogs.find(t => t.id === original.id)?.travel).toEqual(proposal.travel);
+  });
+
   it('hands off to one configured approver and resolves every frozen report without invoicing', () => {
     const f = fixture();
     f.store.executeBatch(crew, f.draft('submit'));

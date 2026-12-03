@@ -37,6 +37,7 @@ const getTimelogDraftSignature = (timelog: Timelog): string => JSON.stringify({
     note: day.note ?? '',
   })),
   km: timelog.km,
+  travel: timelog.travel ?? [],
   note: timelog.note,
 });
 

@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { INCOMPLETE_TIMELOG_TRAVEL_MESSAGE, useTimelogTravelDraft } from '../hooks/useTimelogTravelDraft';
 import * as AlertDialog from '@radix-ui/react-alert-dialog';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Button } from '../../../components/ui/button';
@@ -6,6 +7,7 @@ import { Textarea } from '../../../components/ui/textarea';
 import { useApprovalBackSwipe } from '../../../hooks/useApprovalBackSwipe';
 import type { Contractor, Event, Role, Timelog } from '../../../types';
 import TimelogEvidenceSection from '../../shift-workflows/TimelogEvidenceSection';
+import { isTravelOnlyCorrection } from '../services/timelog-change-summary';
 import { assertTimelogComplete } from '../services/timelog-validation';
 import type { ManagerReportPage } from './ManagerReportFields';
 import { ManagerCorrectionShell } from './ManagerCorrectionShell';
@@ -28,6 +30,8 @@ type Props = {
 
 export function SingleCorrectionDialog({ original, draft, event, contractor, role, actorProfileId, busy, dirty,
   onChange, onClose, onSubmit, feedback }: Props) {
+  const travelDraft = useTimelogTravelDraft();
+  const [selectedDate, setSelectedDate] = useState<string>();
   const [page, setPage] = useState<ManagerReportPage>('editor');
   const [reviewing, setReviewing] = useState(false);
   const [discard, setDiscard] = useState(false);
@@ -35,6 +39,12 @@ export function SingleCorrectionDialog({ original, draft, event, contractor, rol
   const reason = reasonEdited ? draft.reviewNote ?? '' : '';
   const [validationError, setValidationError] = useState('');
   const review = () => {
+    if (travelDraft.incomplete) {
+      setValidationError(INCOMPLETE_TIMELOG_TRAVEL_MESSAGE);
+      setSelectedDate(travelDraft.incomplete.date);
+      setPage('editor');
+      return;
+    }
     try {
       assertTimelogComplete(draft);
       setValidationError('');
@@ -48,7 +58,7 @@ export function SingleCorrectionDialog({ original, draft, event, contractor, rol
     if (busy || discard) return;
     if (reviewing) setReviewing(false);
     else if (page !== 'editor') setPage('editor');
-    else if (dirty) setDiscard(true);
+    else if (dirty || travelDraft.incomplete) setDiscard(true);
     else onClose();
   };
   const swipe = useApprovalBackSwipe<HTMLDivElement>(back, !busy && !discard);
@@ -61,15 +71,15 @@ export function SingleCorrectionDialog({ original, draft, event, contractor, rol
           if (trigger) { e.preventDefault(); trigger.focus({ preventScroll: true }); }
         }}>
         <ManagerCorrectionShell role={role} event={event} contractor={contractor} timelog={draft} page={page}
-          reviewing={reviewing} revised={Boolean(original.crewDisputedAt)} busy={busy} onBack={back} onPrimary={reviewing ? onSubmit : review}
+          reviewing={reviewing} revised={Boolean(original.crewDisputedAt)} travelOnly={reviewing && isTravelOnlyCorrection(original, draft)} busy={busy} onBack={back} onPrimary={reviewing ? onSubmit : review}
           primaryDisabled={reviewing && !reason.trim()}>
           {feedback}
-          {validationError && <p role="alert" tabIndex={-1} className="rounded-xl bg-[var(--nodu-error-bg)] p-3 text-sm text-[var(--nodu-error-text)]"
+          {validationError && (validationError !== INCOMPLETE_TIMELOG_TRAVEL_MESSAGE || travelDraft.incomplete) && <p role="alert" tabIndex={-1} className="rounded-xl bg-[var(--nodu-error-bg)] p-3 text-sm text-[var(--nodu-error-text)]"
             ref={node => node?.focus()}>{validationError}</p>}
           <div hidden={reviewing}>
             <TimelogEvidenceSection timelog={draft} originalReport={original} event={event} contractor={contractor} role={role}
               actorProfileId={actorProfileId} editorSessionKey={String(original.supabaseId ?? original.id)} busy={busy}
-              readOnly={false} managerPage={page} onManagerPageChange={setPage} showReviewNoteEditor={false} onChange={value => { setValidationError(''); onChange(value); }} />
+              readOnly={false} travelDraft={travelDraft} selectedDate={selectedDate} onSelectedDateChange={setSelectedDate} managerPage={page} onManagerPageChange={setPage} showReviewNoteEditor={false} onChange={value => { setValidationError(''); onChange(value); }} />
           </div>
           {reviewing && <CorrectionPreview before={original} after={draft} event={event} rate={contractor.hasKnownRate === false ? undefined : contractor.rate} />}
           {reviewing && <label className="correction-reason correction-manager-reason">

@@ -190,9 +190,16 @@ export interface TimelogDay {
   note?: string;
 }
 
+export type TimelogTravelEntry = {
+  date: string;
+  vehicle: 'company' | 'personal';
+  km: number;
+};
+
 export interface TimelogRevisionValues {
   days: TimelogDay[];
   km: number;
+  travel?: TimelogTravelEntry[];
   note: string;
 }
 
@@ -221,8 +228,9 @@ export interface Timelog {
   submittedAt?: string;
   approvedAt?: string;
   days: TimelogDay[];
-  /** Cestovne v km */
+  /** Historické cestovné zadané za celý výkaz. */
   km: number;
+  travel?: TimelogTravelEntry[];
   note: string;
   reviewNote?: string;
   returnedByRole?: 'crewhead' | 'coo' | null;

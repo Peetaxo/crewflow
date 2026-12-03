@@ -18,15 +18,7 @@
 .crew-evidence-screen .correction-person h3 { font-size: 26px; }
 .crew-evidence-screen .correction-person p:last-child { padding-top: 2px; font-size: 13px; }
 .crew-evidence-screen .report-body > section > .manager-report-fields:not(:first-child) { margin-top: 16px; }
-.crew-review { display: grid; min-width: 0; gap: 22px; }
-.crew-review fieldset { min-width: 0; padding: 0; border: 0; }
-.crew-review .mr-report-travel { display: grid; gap: 8px; padding-inline: 2px; }
-.crew-review .mr-section-heading h3 { color: var(--nodu-text); font-size: 16px; }
-.crew-review .mr-section-heading small { color: var(--nodu-text-soft); font-size: 12px; }
-.crew-review .mr-travel { gap: 12px; }
-.crew-review .mr-travel label { flex: 0 1 49%; border-color: var(--report-line); min-height: 38px; }
-.crew-review .mr-travel input { color: var(--nodu-text); font-size: 16px; }
-.crew-review .mr-travel span { font-size: 13px; }
+.crew-review { display: grid; min-width: 0; gap: 14px; }
 .crew-report-note, .mr-day-notes label { display: grid; gap: 10px; }
 .crew-report-note { padding-inline: 2px; font-size: 15px; font-weight: 650; }
 .crew-report-note textarea, .manager-report-fields .mr-day-notes textarea {

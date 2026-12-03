@@ -1,3 +1,5 @@
+import { TimelogTravelSummary } from '../timelogs/components/TimelogTravel';
+import type { TimelogTravelEntry } from '../../types';
 import React from 'react';
 import { Send, X } from 'lucide-react';
 import { MEAL_CONFIG, PHASE_CONFIG } from '../../constants';
@@ -99,6 +101,8 @@ const TimelogSummaryList: React.FC<TimelogSummaryListProps> = ({
 type TimelogReportSummaryProps = {
   days: TimelogDay[];
   km: number;
+  travel?: TimelogTravelEntry[];
+  showTravelDays?: boolean;
   note: string;
   mealAllowanceEnabled: boolean;
   mealAllowanceTotal: number;
@@ -107,12 +111,14 @@ type TimelogReportSummaryProps = {
 export const TimelogReportSummary: React.FC<TimelogReportSummaryProps> = ({
   days,
   km,
+  travel,
+  showTravelDays,
   note,
   mealAllowanceEnabled,
   mealAllowanceTotal,
 }) => {
   const trimmedNote = note.trim();
-  const hasSupplementalTotals = km > 0 || (mealAllowanceEnabled && mealAllowanceTotal > 0);
+  const hasSupplementalTotals = mealAllowanceEnabled && mealAllowanceTotal > 0;
 
   return (
     <section
@@ -132,14 +138,10 @@ export const TimelogReportSummary: React.FC<TimelogReportSummaryProps> = ({
 
       <TimelogSummaryList days={days} mealAllowanceEnabled={mealAllowanceEnabled} />
 
+      <TimelogTravelSummary report={{ km, travel }} showDays={showTravelDays} />
+
       {hasSupplementalTotals && (
         <div className="nodu-mobile-timelog-readonly-summary-totals">
-          {km > 0 && (
-            <div>
-              <span>Cestovné</span>
-              <strong>{km} km</strong>
-            </div>
-          )}
           {mealAllowanceEnabled && mealAllowanceTotal > 0 && (
             <div>
               <span>Jídlo</span>
@@ -175,6 +177,8 @@ export const TimelogSubmitConfirmationDialog: React.FC<TimelogSubmitConfirmation
   totalHours,
   totalCompensation,
   km,
+  travel,
+  showTravelDays,
   note,
   mealAllowanceEnabled,
   mealAllowanceTotal,
@@ -221,12 +225,6 @@ export const TimelogSubmitConfirmationDialog: React.FC<TimelogSubmitConfirmation
               <span>Odměna</span>
               <strong>{formatCurrency(totalCompensation)}</strong>
             </div>
-            {km > 0 && (
-              <div>
-                <span>Cestovné</span>
-                <strong>{km} km</strong>
-              </div>
-            )}
             {mealAllowanceEnabled && mealAllowanceTotal > 0 && (
               <div>
                 <span>Jídlo</span>
@@ -234,6 +232,7 @@ export const TimelogSubmitConfirmationDialog: React.FC<TimelogSubmitConfirmation
               </div>
             )}
           </div>
+          <TimelogTravelSummary report={{ km, travel }} showDays={showTravelDays} />
           {trimmedNote && (
             <div className="nodu-mobile-timelog-readonly-summary-note">
               <span>Poznámka</span>

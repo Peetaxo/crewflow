@@ -1,3 +1,4 @@
+import { sortTimelogTravel } from './timelog-travel';
 import type { Timelog, TimelogApproval } from '../../../types';
 import { normalizeMealSelection } from '../../../utils';
 
@@ -32,5 +33,5 @@ export const getTimelogReviewKey = (report: Timelog): string => JSON.stringify([
     approval.id, approval.updatedAt, approval.timelogId, approval.status, approval.approverProfileId, approval.approverUserId,
   ]),
   report.days.map(day => [day.id, day.d, day.f, day.t, day.type, normalizeMealSelection(day), day.note ?? '']),
-  report.km, report.note ?? '', report.reviewNote ?? '',
+  report.km, sortTimelogTravel(report.travel ?? []), report.note ?? '', report.reviewNote ?? '',
 ]);

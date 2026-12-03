@@ -80,10 +80,11 @@ describe('atomic timelog RPC adapter', () => {
       days: [{ ...day, id: entryId, meals: ['obed', 'vecere'] }] };
     supabaseMock.rpc.mockResolvedValue({ data: { ...result, id, status: 'pending_crew_confirmation' }, error: null });
     await reviewTimelogCorrectionRpc(report, 'correct', 'Konec v 15', { ...report,
-      status: 'pending_crew_confirmation', days: [{ ...report.days[0], t: '15:00' }] });
+      status: 'pending_crew_confirmation', days: [{ ...report.days[0], t: '15:00' }],
+      travel: [{ date: day.d, vehicle: 'personal', km: 7 }] });
     expect(supabaseMock.rpc).toHaveBeenCalledWith('review_timelog_correction', {
       p_id: id, p_expected_updated_at: result.updated_at, p_action: 'correct', p_reason: 'Konec v 15',
-      p_report: expect.objectContaining({ expected_status: 'pending_coo', note: report.note, days: [
+      p_report: expect.objectContaining({ expected_status: 'pending_coo', note: report.note, travel: [{ date: day.d, vehicle: 'personal', km: 7 }], days: [
         expect.objectContaining({ id: entryId, time_to: '15:00', note: day.note, meals: ['obed','vecere'] }),
       ] }),
     });

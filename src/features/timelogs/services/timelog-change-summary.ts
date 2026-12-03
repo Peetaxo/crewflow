@@ -1,4 +1,4 @@
-import type { Timelog, TimelogDay, TimelogMeal, TimelogType } from '../../../types';
+import type { Timelog, TimelogDay, TimelogMeal, TimelogTravelEntry, TimelogType } from '../../../types';
 import { calculateDayHours, normalizeMealSelection } from '../../../utils';
 
 const phaseLabels: Record<TimelogType, string> = {
@@ -12,6 +12,9 @@ const mealLabels: Record<TimelogMeal, string> = {
   obed: 'oběd',
   vecere: 'večeře',
 };
+
+export const displayTimelogKm = (km: number) => `${km.toLocaleString('cs-CZ', { maximumFractionDigits: 2 })} km`;
+export const timelogVehicleLabels = { company: 'Firemní auto', personal: 'Vlastní auto' } as const;
 
 const formatDate = (date: string): string => {
   const [, month, day] = date.split('-').map(Number);
@@ -191,6 +194,12 @@ export const buildTimelogChangeSummary = (timelog: Timelog): string[] => {
     changes.push(`Odebrán den ${formatRange(before)}`);
   });
 
+  for (const { date, trips } of correctionTravelChanges(snapshot.before, timelog)) {
+    for (const rows of trips) {
+      changes.push(`${formatDate(date)} Cestovné · ${rows.map(row => `${row.label} ${row.before} -> ${row.after}`).join(' · ')}`);
+    }
+  }
+
   if (snapshot.before.km !== timelog.km) {
     changes.push(`Cestovné ${snapshot.before.km} km -> ${timelog.km} km`);
   }
@@ -202,7 +211,7 @@ export const buildTimelogChangeSummary = (timelog: Timelog): string[] => {
   return changes.length > 0 ? changes : ['CH výkaz zkontroloval bez změny hodin.'];
 };
 
-export type CorrectionValues = Pick<Timelog, 'days' | 'note' | 'km'>;
+export type CorrectionValues = Pick<Timelog, 'days' | 'note' | 'km' | 'travel'>;
 export interface CorrectionRow { label: string; before: string; after: string }
 export interface CorrectionSegment {
   phase: string;
@@ -293,6 +302,42 @@ export function correctionDayChanges(before: CorrectionValues, after: Correction
       .sort((a, b) => a.contextTime.localeCompare(b.contextTime));
     return segments.length ? [{ date, segments }] : [];
   });
+}
+
+type TravelValues = Pick<CorrectionValues, 'travel'>;
+
+function travelFields(entry?: TimelogTravelEntry) {
+  return { 'Typ auta': entry ? timelogVehicleLabels[entry.vehicle] : '—', Kilometry: entry ? displayTimelogKm(entry.km) : '—' };
+}
+
+export function correctionTravelChanges(before: TravelValues, after: TravelValues, previousProposal?: TravelValues) {
+  const dates = [...new Set([...(before.travel ?? []), ...(after.travel ?? []), ...(previousProposal?.travel ?? [])].map(entry => entry.date))].sort();
+  return dates.flatMap(date => {
+    const onDay = (values?: TravelValues) => (values?.travel ?? []).filter(entry => entry.date === date);
+    const original = onDay(before);
+    const proposed = onDay(after);
+    const previous = onDay(previousProposal);
+    const candidates = [original, proposed, previous];
+    // Pair a single replacement across vehicle types. When both types are present,
+    // compare each type independently to keep an unchanged second trip in place.
+    const comparisons = candidates.every(entries => entries.length <= 1)
+      ? [candidates.map(entries => entries[0])]
+      : (['company', 'personal'] as const).map(vehicle => candidates.map(entries => entries.find(entry => entry.vehicle === vehicle)));
+    const trips = comparisons.flatMap(([old, next, prior]): CorrectionRow[][] => {
+      const from = travelFields(old);
+      const to = travelFields(next);
+      const preceding = travelFields(prior);
+      const fields = Object.keys(from) as Array<keyof typeof from>;
+      if (!fields.some(field => from[field] !== to[field] || (previousProposal && preceding[field] !== to[field]))) return [];
+      return [fields.map(label => ({ label, before: from[label], after: to[label] }))];
+    });
+    return trips.length ? [{ date, trips }] : [];
+  });
+}
+
+export function isTravelOnlyCorrection(before: CorrectionValues, after: CorrectionValues) {
+  return before.km === after.km && before.note === after.note
+    && correctionTravelChanges(before, after).length > 0 && correctionDayChanges(before, after).length === 0;
 }
 
 export function correctionReasons(report: Timelog) {

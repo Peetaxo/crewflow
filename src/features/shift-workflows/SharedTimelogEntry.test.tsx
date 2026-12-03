@@ -57,21 +57,30 @@ describe('global shared evidence entry', () => {
 
   it('creates a standalone draft then reviews and submits its canonical ID using the shared writer', async () => {
     const report = openMissing();
-    mocks.create.mockResolvedValueOnce(report);
+    mocks.create.mockImplementationOnce(async draft => {
+      const saved = { ...report, ...draft, supabaseId: report.supabaseId, days: draft.days.map((day: typeof report.days[number]) => ({ ...day, id: report.days[0].id })) };
+      const data = value();
+      mocks.load.mockResolvedValueOnce({ ...data, context: { ...data.context, timelogs: [saved] } });
+      return saved;
+    });
     await screen.findByLabelText('Od');
     fireEvent.click(screen.getByRole('button', { name: 'Zkontrolovat výkaz' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Doplňte platný čas');
     expect(mocks.create).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText('Od'), { target: { value: '08:00' } });
     fireEvent.change(screen.getByLabelText('Do'), { target: { value: '10:00' } });
+    fireEvent.change(screen.getByLabelText('Ujeté kilometry'), { target: { value: '12' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Zkontrolovat výkaz' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Doplňte typ auta a ujeté kilometry');
+    expect(mocks.create).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Typ auta'), { target: { value: 'personal' } });
     fireEvent.click(screen.getByRole('button', { name: 'Zkontrolovat výkaz' }));
     expect(await screen.findByRole('dialog', { name: 'Souhrn výkazu' })).toBeVisible();
     expect(mocks.write).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText('Cestovné celkem (km)'), { target: { value: '12' } });
     fireEvent.change(screen.getByLabelText('Poznámka k celému výkazu'), { target: { value: 'Cesta dodávkou' } });
     fireEvent.click(screen.getByRole('button', { name: 'Odeslat ke schválení' }));
     await waitFor(() => expect(mocks.write).toHaveBeenCalledWith(mocks.scope, expect.objectContaining({
-      kind: 'submit', timelogs: [expect.objectContaining({ id: report.supabaseId, km: 12, note: 'Cesta dodávkou' })],
+      kind: 'submit', timelogs: [expect.objectContaining({ id: report.supabaseId, km: 0, travel: [{ date: '2026-09-29', vehicle: 'personal', km: 12 }], note: 'Cesta dodávkou' })],
     }), expect.any(Function), undefined));
     expect(mocks.create).toHaveBeenCalledTimes(1);
   });

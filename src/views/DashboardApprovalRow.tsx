@@ -2,7 +2,7 @@ import { ChevronRight } from 'lucide-react';
 import { toast } from 'sonner';
 import { Dialog, DialogTrigger } from '../components/ui/dialog';
 import { useAppContext } from '../context/useAppContext';
-import { KM_RATE } from '../data';
+import { timelogTravelAmount } from '../features/timelogs/services/timelog-travel';
 import { TimelogReviewContent, TimelogReviewDetails } from '../features/timelogs/components/TimelogReviewDialog';
 import { displayTimelogMoney } from '../features/timelogs/components/timelog-summary-format';
 import type { useTimelogApprovalActions } from '../features/timelogs/hooks/useTimelogApprovalActions';
@@ -28,7 +28,7 @@ export default function DashboardApprovalRow({ timelog, reviewed, canReadCrewNot
   const hours = calculateTotalHours(timelog.days);
   const mealsEnabled = Boolean(event.mealAllowanceEnabled);
   const meals = calculateMealAllowance(timelog.days, { enabled: mealsEnabled });
-  const total = hours * contractor.rate + timelog.km * KM_RATE + meals;
+  const total = hours * contractor.rate + timelogTravelAmount(timelog) + meals;
 
   const changeOpen = (next: boolean) => {
     if (actions.isPending) return;

@@ -1554,6 +1554,22 @@ describe('timelogs.service write flow', () => {
     ]);
   });
 
+  it('does not delete the whole report when its last time segment is removed with travel still present', async () => {
+    const report: Timelog = {
+      id: 1, eid: 1, supabaseId: 'target-timelog-uuid', eventSupabaseId: 'target-event-uuid',
+      contractorProfileId: 'profile-target', status: 'draft', km: 0, note: '',
+      days: [{ d: '2026-08-15', f: '08:00', t: '09:00', type: 'instal' }],
+      travel: [{ date: '2026-08-15', vehicle: 'personal', km: 20 }],
+    };
+    const harness = await setupStableUuidWriteHarness({
+      snapshotEventSupabaseId: 'target-event-uuid', timelogs: [report], timelogDaysDeleteResult: Promise.resolve({ error: null }),
+    });
+    const { saveTimelog } = await import('./timelogs.service');
+    await expect(saveTimelog({ ...report, days: [] })).rejects.toThrow('Doplňte časový úsek nebo odstraňte cestovné');
+    expect(harness.getSnapshot().timelogs).toMatchObject([report]);
+    expect(harness.rpc).not.toHaveBeenCalled();
+  });
+
   it('deletes by UUID when a refresh reindexes rows during the write', async () => {
     const deleteDeferred = createDeferred<{ error: null }>();
     const initialTarget: Timelog = {

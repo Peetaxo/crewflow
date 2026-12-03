@@ -1,3 +1,4 @@
+import { calculateTimelogTravel } from '../features/timelogs/services/timelog-travel';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Clock, MapPin, Receipt } from 'lucide-react';
 import { motion } from 'framer-motion';
@@ -79,7 +80,7 @@ const ClientStatsView = () => {
 
   const totalCost = clientInvoices.reduce((sum, invoice) => sum + invoice.total, 0);
   const totalHours = filteredTimelogs.reduce((sum, timelog) => sum + calculateTotalHours(timelog.days), 0);
-  const totalKm = filteredTimelogs.reduce((sum, timelog) => sum + timelog.km, 0);
+  const totalKm = filteredTimelogs.reduce((sum, timelog) => sum + calculateTimelogTravel(timelog).totalKm, 0);
 
   const timeChartData = useMemo(() => {
     const data: Record<string, { total: number; date: Date }> = {};
@@ -242,7 +243,7 @@ const ClientStatsView = () => {
                 const jobEvents = events.filter((event) => event.job === project.id);
                 const jobTimelogs = timelogs.filter((timelog) => jobEvents.some((event) => event.id === timelog.eid));
                 const jobHours = jobTimelogs.reduce((sum, timelog) => sum + calculateTotalHours(timelog.days), 0);
-                const jobKm = jobTimelogs.reduce((sum, timelog) => sum + timelog.km, 0);
+                const jobKm = jobTimelogs.reduce((sum, timelog) => sum + calculateTimelogTravel(timelog).totalKm, 0);
                 const jobInvoices = invoices.filter((invoice) => invoice.job === project.id);
                 const jobRevenue = jobInvoices.reduce((sum, invoice) => sum + invoice.total, 0);
 

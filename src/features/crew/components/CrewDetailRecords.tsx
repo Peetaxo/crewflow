@@ -1,3 +1,4 @@
+import { calculateTimelogTravel } from '../../timelogs/services/timelog-travel';
 import { FileText, Receipt } from 'lucide-react';
 import type { Contractor, Event, Invoice, Role, Timelog } from '../../../types';
 import StatusBadge from '../../../components/shared/StatusBadge';
@@ -22,7 +23,7 @@ export function CrewTimelogRecords({ timelogs, events, contractor, role, onEdit 
         <div className="min-w-0"><h3 className="break-words text-sm font-semibold text-[var(--nodu-text)]">{name}</h3>
           <p className="mt-1 break-words text-xs text-[var(--nodu-text-soft)]">{event?.job}{timelog.days[0]?.d && ` · ${formatShortDate(timelog.days[0].d)}`}</p>
         </div>
-        <div className="col-start-1 row-start-2 text-sm text-[var(--nodu-text)] lg:col-start-2 lg:row-start-1">{hours.toLocaleString('cs-CZ', { maximumFractionDigits: 1 })} h<span className="ml-2 text-xs text-[var(--nodu-text-soft)] lg:ml-0 lg:block">{timelog.km} km</span></div>
+        <div className="col-start-1 row-start-2 text-sm text-[var(--nodu-text)] lg:col-start-2 lg:row-start-1">{hours.toLocaleString('cs-CZ', { maximumFractionDigits: 1 })} h<span className="ml-2 text-xs text-[var(--nodu-text-soft)] lg:ml-0 lg:block">{calculateTimelogTravel(timelog).totalKm} km</span></div>
         <div className="col-start-2 row-start-2 text-right text-sm font-semibold text-[var(--nodu-text)] lg:col-start-3 lg:row-start-1 lg:text-left"><span className="mb-0.5 block text-[10px] font-normal text-[var(--nodu-text-soft)] lg:hidden">Odhad odměny</span>{formatCurrency(calculateCrewTimelogEstimate(timelog, contractor, event))}</div>
         <div className="col-start-2 row-start-1 max-w-[10rem] text-right lg:col-start-4 lg:text-left"><StatusBadge status={timelog.status} /></div>
         {canEditTimelog(timelog, role) && <div className="col-span-2 lg:col-span-1 lg:col-start-5 lg:row-start-1">

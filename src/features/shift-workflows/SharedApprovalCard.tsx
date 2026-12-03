@@ -1,7 +1,7 @@
 import React from 'react';
 import { ArrowUpRight, ChevronDown, History, MessageSquare } from 'lucide-react';
 import type { Contractor, Event, Timelog } from '../../types';
-import { KM_RATE } from '../../data';
+import { calculateTimelogTravel } from '../timelogs/services/timelog-travel';
 import { calculateMealAllowance, calculateTotalHours } from '../../utils';
 import { Button } from '../../components/ui/button';
 import StatusBadge from '../../components/shared/StatusBadge';
@@ -25,7 +25,8 @@ export function SharedApprovalCard({ group, contractors, events, canAct, onOpen,
       : events.find((item) => item.id === timelog.eid);
     const hours = calculateTotalHours(timelog.days);
     const meals = calculateMealAllowance(timelog.days, { enabled: Boolean(event?.mealAllowanceEnabled) });
-    return { timelog, event, hours, meals, amount: hours * (contractor?.rate ?? 0) + timelog.km * KM_RATE + meals };
+    const travel = calculateTimelogTravel(timelog);
+    return { timelog, event, hours, meals, travel, amount: hours * (contractor?.rate ?? 0) + travel.totalAmount + meals };
   });
   const lastReturn = [...history].reverse().find((action) => action.action.includes('return'));
   const reason = lastReturn?.note;
@@ -45,14 +46,14 @@ export function SharedApprovalCard({ group, contractors, events, canAct, onOpen,
     person={showPerson ? { name: contractor?.name ?? 'Člen crew', initials: contractor?.ii, onOpen: open } : undefined}
     metadata={partCount > 1 ? `Společný výkaz · ${partCount} ${partCount < 5 ? 'části' : 'částí'}` : undefined}
     status={<StatusBadge status={group.round.status} isCrewOwner={!showPerson} />} hours={hours} amount={amount}
-    entries={parts.map(({ timelog, event, hours: partHours, meals, amount: partAmount }) => ({
+    entries={parts.map(({ timelog, event, hours: partHours, meals, travel, amount: partAmount }) => ({
       id: timelog.supabaseId ?? String(timelog.id), name: event?.name ?? 'Nedostupná směna', job: event?.job,
       period: timelogPeriod(timelog), client: event?.client,
       supplement: <>
         {event && eventAction?.(event)}
-        {(timelog.km > 0 || meals > 0) && <p className="mt-1 text-[11px] text-[color:var(--nodu-text-soft)]">
-          {timelog.km > 0 && `Cestovné ${timelog.km.toLocaleString('cs-CZ')} km`}
-          {timelog.km > 0 && meals > 0 && ' · '}
+        {(travel.totalKm > 0 || meals > 0) && <p className="mt-1 text-[11px] text-[color:var(--nodu-text-soft)]">
+          {travel.totalKm > 0 && `Cestovné ${travel.totalKm.toLocaleString('cs-CZ')} km`}
+          {travel.totalKm > 0 && meals > 0 && ' · '}
           {meals > 0 && `Stravné ${displayTimelogMoney(meals)}`}
         </p>}
       </>,

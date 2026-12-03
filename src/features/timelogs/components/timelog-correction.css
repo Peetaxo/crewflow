@@ -58,3 +58,11 @@
 .report-body:has(.correction-manager-reason) .correction-simple-review { padding-top: 11px; gap: 12px; }
 .report-body:has(.correction-simple-review) .correction-manager-reason { margin-top: 25px; }
 .report-body:has(.correction-simple-review) .correction-manager-reason textarea { min-height: 86px; }
+.correction-amount p.correction-amount-total { justify-content: flex-start; align-items: baseline; gap: 7px; color: var(--nodu-text); font-size: 15px; }
+.correction-amount-total strong { text-align: left; }
+.correction-amount p:not(.correction-amount-total) strong { font-size: inherit; }
+.correction-travel-day tbody + tbody { border-top: 1px solid var(--report-line); }
+.correction-travel-day tbody tr > td:last-child strong { font-weight: 750; }
+.correction-travel-rule { display: flex; align-items: baseline; gap: 7px; padding: 8px 11px; border-radius: 9px;
+  background: var(--report-soft, var(--nodu-surface)); color: var(--nodu-text-soft); font-size: 12px; }
+.correction-travel-rule svg { flex: none; align-self: flex-start; }

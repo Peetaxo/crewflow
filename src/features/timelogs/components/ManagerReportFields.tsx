@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
-import { CalendarDays, CalendarPlus, Car, Check, ChevronDown, ChevronLeft, ChevronRight, LockKeyhole, Plus, Trash2 } from 'lucide-react';
+import { CalendarDays, CalendarPlus, Check, ChevronDown, ChevronLeft, ChevronRight, LockKeyhole, Plus, Trash2 } from 'lucide-react';
 import { MEAL_CONFIG, PHASE_CONFIG } from '../../../constants';
-import { KM_RATE } from '../../../data';
 import type { Contractor, Event, Timelog, TimelogDay } from '../../../types';
 import { calculateDayHours, calculateMealAllowance, calculateTotalHours, isOvernightTimeRange, normalizeMealSelection } from '../../../utils';
 import { buildEventScheduleDays } from '../../events/services/event-schedule';
 import { buildTimelogCalendarDates, createTimelogDayEntryId, getTimelogDayEntryKey, resolveTimelogDayDefaults } from '../services/timelog-day-ui';
 import { displayTimelogHours, displayTimelogMoney } from './timelog-summary-format';
+import { useTimelogTravelDraft, type TimelogTravelDraft } from '../hooks/useTimelogTravelDraft';
+import { TimelogDayTravelFields } from './TimelogTravel';
 import './manager-report-fields.css';
 
 export type ManagerReportPage = 'editor' | 'days';
@@ -22,6 +23,7 @@ interface ManagerReportFieldsProps {
   busy?: boolean;
   showReviewNoteEditor?: boolean;
   managerPage?: ManagerReportPage;
+  travelDraft?: TimelogTravelDraft;
   onManagerPageChange?: (page: ManagerReportPage) => void;
   onChange: (next: Timelog) => void;
 }
@@ -61,30 +63,14 @@ function originalSegmentHint(before: TimelogDay[], after: TimelogDay[]) {
   return 'Původní rozsah práce ' + before.map(timeRange).join(' · ');
 }
 
-export function ReportTravelField({ timelog, onChange, manager = false }: {
-  timelog: Timelog; onChange: (next: Timelog) => void; manager?: boolean;
-}) {
-  const rate = KM_RATE.toLocaleString('cs-CZ', { minimumFractionDigits: 2 });
-  return <section className={manager ? 'mr-manager-travel' : 'mr-report-travel'}>
-    <div className="mr-section-heading">{manager ? <small>Za celý výkaz</small>
-      : <><h3>Cestovné</h3><small>Za celý výkaz</small></>}</div>
-    <div className="mr-travel">
-      {manager && <strong>Cestovné</strong>}
-      <label>{!manager && <Car size={15} />}<input type="number" inputMode="decimal" min="0" step="0.01" aria-label="Cestovné celkem (km)"
-        value={timelog.km} onChange={e => onChange({ ...timelog, km: Math.max(0, Number(e.target.value)) })} /><span>km</span></label>
-      <span>× {rate} {manager ? 'Kč/km' : 'Kč ='} {!manager && displayTimelogMoney(timelog.km * KM_RATE)}</span>
-      {manager && <strong>{displayTimelogMoney(timelog.km * KM_RATE)}</strong>}
-    </div>
-  </section>;
-}
-
 export function ManagerReportFields({ timelog, originalReport, event, contractor, busy, showReviewNoteEditor = true,
-  managerPage, onManagerPageChange, onChange, crew = false, selectedDate, onSelectedDateChange }: ManagerReportFieldsProps) {
+  managerPage, onManagerPageChange, onChange, crew = false, selectedDate, onSelectedDateChange, travelDraft }: ManagerReportFieldsProps) {
   const [initialReport] = useState(timelog);
+  const localTravelDraft = useTimelogTravelDraft();
   const original = originalReport ?? initialReport;
   const confirmationBefore = crew && timelog.status === 'pending_crew_confirmation' ? timelog.crewConfirmationSnapshot?.before : undefined;
   const [localPage, setLocalPage] = useState<ManagerReportPage>('editor');
-  const recordedDates = [...new Set(timelog.days.map(day => day.d))].sort();
+  const recordedDates = [...new Set([...timelog.days.map(day => day.d), ...(timelog.travel ?? []).map(entry => entry.date)])].sort();
   const plannedDates = useMemo(() => {
     if (!crew) return [];
     return event.scheduleVersion === 2
@@ -92,7 +78,7 @@ export function ManagerReportFields({ timelog, originalReport, event, contractor
       : buildTimelogCalendarDates(event);
   }, [crew, event]);
   // A removed interval may be the only record of an extra day outside the planned event.
-  const previousDates = confirmationBefore?.days.map(day => day.d) ?? [];
+  const previousDates = [...(confirmationBefore?.days ?? []).map(day => day.d), ...(confirmationBefore?.travel ?? []).map(entry => entry.date)];
   const dates = [...new Set([...recordedDates, ...plannedDates, ...previousDates])].sort();
   const [localDate, setLocalDate] = useState(() => recordedDates[0] ?? dates[0] ?? event.startDate);
   const selected = selectedDate || localDate;
@@ -233,6 +219,7 @@ export function ManagerReportFields({ timelog, originalReport, event, contractor
         })}
         {!compactMeal && <p className="mr-allowance">Náhrada za jídlo <strong>{displayTimelogMoney(calculateMealAllowance(days))}</strong></p>}
       </section>}
+      <TimelogDayTravelFields key={selected} date={selected} report={timelog} draft={travelDraft ?? localTravelDraft} onChange={onChange} />
       {crew ? <section className="mr-day-notes">
         <h3>Poznámka ke dni</h3>
         {noteFields.map(({ day, position }) => <label key={noteFields.length === 1 ? selected : position}>
@@ -247,7 +234,6 @@ export function ManagerReportFields({ timelog, originalReport, event, contractor
             <p key={getTimelogDayEntryKey(day, i)}>{originals.length > 1 ? timeRange(day) : formatDate(selected, { day: 'numeric', month: 'numeric', year: 'numeric' })} · {day.note}</p>)
             : <p>Crew nepřidala poznámku.</p>}
         </section>
-        <ReportTravelField timelog={timelog} onChange={onChange} manager />
         <section aria-label="Poznámka Crew k celému výkazu" className="mr-crew-note">
           <h4><LockKeyhole size={14} />Poznámka Crew k celému výkazu</h4>
           <p>{original.note || 'Crew nepřidala poznámku.'}</p>

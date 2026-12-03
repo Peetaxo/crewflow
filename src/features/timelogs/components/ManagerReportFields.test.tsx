@@ -69,17 +69,18 @@ describe('ManagerReportFields', () => {
     expect(changed.mock.lastCall?.[0].days.at(-1)).toMatchObject({ d: '2026-11-22', f: '', t: '' });
   });
 
-  it('reads locked notes against their original time and edits both meal allowances and report-wide travel', () => {
+  it('reads locked notes against their original time and edits meal allowances and daily travel while keeping legacy travel', () => {
     const changed = renderFields();
     fireEvent.click(screen.getByRole('button', { name: 'Další den' }));
     fireEvent.change(within(screen.getByRole('group', { name: 'Úsek 2' })).getByLabelText('Do'), { target: { value: '23:00' } });
     expect(screen.getByText('20:00–22:30 · Návrat na demontáž.')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Jídlo v úseku 1'), { target: { value: 'obed,vecere' } });
-    fireEvent.change(screen.getByLabelText('Cestovné celkem (km)'), { target: { value: '50' } });
+    fireEvent.change(screen.getByLabelText('Typ auta'), { target: { value: 'personal' } });
+    fireEvent.change(screen.getByLabelText('Ujeté kilometry'), { target: { value: '50' } });
     fireEvent.change(screen.getByLabelText('Poznámka pro Crew'), { target: { value: 'Podle předávky.' } });
-    expect(changed.mock.lastCall?.[0]).toMatchObject({ km: 50, note: original.note, reviewNote: 'Podle předávky.',
+    expect(changed.mock.lastCall?.[0]).toMatchObject({ km: 40, travel: [{ date: '2026-11-21', vehicle: 'personal', km: 50 }], note: original.note, reviewNote: 'Podle předávky.',
       days: [original.days[0], { ...original.days[1], meal: 'obed', meals: ['obed', 'vecere'] }, { ...original.days[2], t: '23:00' }] });
     expect(screen.getByText(/5,60 Kč\/km/)).toBeVisible();
-    expect(screen.getByText(/280.*Kč/)).toBeVisible();
+    expect(screen.getByText(/Dříve vykázané cestovné/)).toHaveTextContent('40 km');
   });
 });

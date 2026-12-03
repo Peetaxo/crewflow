@@ -1,4 +1,5 @@
-import { KM_RATE } from '../../../data';
+import type { Timelog } from '../../../types';
+import { timelogTravelAmount } from '../../timelogs/services/timelog-travel';
 
 export type EventCrewCosts = Record<'work' | 'travel' | 'meals' | 'receipts', number | null>;
 export const costCategories = ['work', 'travel', 'meals', 'receipts'] as const;
@@ -23,7 +24,10 @@ export type CapturedCosts = {
   rate: unknown; hours: unknown; work: unknown; km: unknown; travel: unknown; meals: unknown;
 };
 
-export function priceApprovedLog(minutes: number, mealAllowance: number, km: number | null, profileRate: number | null, captured?: CapturedCosts | null) {
+export function priceApprovedLog(minutes: number, mealAllowance: number, log: Pick<Timelog, 'travel'> & {
+  km: number | null; captured?: CapturedCosts | null;
+}, profileRate: number | null) {
+  const { captured } = log;
   if (captured) {
     const rate = knownAmount(captured.rate);
     const hours = knownAmount(captured.hours);
@@ -37,10 +41,10 @@ export function priceApprovedLog(minutes: number, mealAllowance: number, km: num
   }
 
   // Round each approved report to haléře before adding it to a member's total.
-  const distance = knownAmount(km);
+  const distance = knownAmount(log.km);
   return { rate: profileRate, costs: {
     work: profileRate === null ? null : Math.round(minutes * Math.round(profileRate * 100) / 60) / 100,
-    travel: distance === null ? null : Math.round(Math.round(distance * 100) * Math.round(KM_RATE * 100) / 100) / 100,
+    travel: distance === null ? null : timelogTravelAmount({ km: distance, travel: log.travel }),
     meals: mealAllowance,
     receipts: 0,
   } };

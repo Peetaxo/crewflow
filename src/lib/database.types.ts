@@ -1772,6 +1772,7 @@ export interface Database {
           crew_disputed_at: string | null;
           crew_confirmation_snapshot: Json | null;
           km: number | null;
+          travel?: Json | null;
           note: string | null;
           review_note: string | null;
           status: TimelogStatus;
@@ -1788,6 +1789,7 @@ export interface Database {
           crew_disputed_at?: string | null;
           crew_confirmation_snapshot?: Json | null;
           km?: number | null;
+          travel?: Json | null;
           note?: string | null;
           review_note?: string | null;
           status?: TimelogStatus;
@@ -1804,6 +1806,7 @@ export interface Database {
           crew_disputed_at?: string | null;
           crew_confirmation_snapshot?: Json | null;
           km?: number | null;
+          travel?: Json | null;
           note?: string | null;
           review_note?: string | null;
           status?: TimelogStatus;
@@ -1867,6 +1870,7 @@ export interface Database {
       }
       save_shift_workflow_drafts_atomic: {
         Args: {
+          p_include_travel?: boolean;
           p_anchor_event_id: string
           p_contractor_id: string
           p_request_id: string
@@ -1878,6 +1882,7 @@ export interface Database {
       }
       submit_shift_workflow_round_atomic: {
         Args: {
+          p_include_travel?: boolean;
           p_anchor_event_id: string
           p_contractor_id: string
           p_request_id: string
@@ -1889,6 +1894,7 @@ export interface Database {
       }
       transition_shift_workflow_round_atomic: {
         Args: {
+          p_include_travel?: boolean;
           p_billing_quote?: string | null
           p_action: string
           p_affected_event_id: string
@@ -2084,6 +2090,7 @@ export interface Database {
           p_contractor_id: string;
           p_expected_updated_at: string | null;
           p_expected_status: TimelogStatus | null;
+          p_travel?: Json;
           p_km: number;
           p_note: string;
           p_status: TimelogStatus;

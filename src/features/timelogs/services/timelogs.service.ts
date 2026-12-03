@@ -1,3 +1,4 @@
+import { parseTimelogTravel, sameTimelogTravel } from './timelog-travel';
 import { returnRoleAfterTransition } from './timelog-status-labels';
 import { recordTimelogCorrection, returnedTimelogSnapshot } from './timelog-confirmation-snapshot';
 import { readCompleteRows } from '../../../lib/read-complete-rows';
@@ -1208,6 +1209,7 @@ export const createTimelog = async (
     assertCurrent();
     const normalizedTimelog: Timelog = {
       ...timelog,
+      ...(timelog.travel === undefined ? {} : { travel: parseTimelogTravel(timelog.travel, timelog.km) }),
       returnedByRole: null,
       id: Math.max(0, ...(getLocalAppState().timelogs ?? []).map((item) => item.id)) + 1,
       days: normalizedDays,
@@ -1243,6 +1245,7 @@ export const createTimelog = async (
         expectedUpdatedAt: null,
         expectedStatus: null,
         km: normalizedTimelog.km,
+        ...(normalizedTimelog.travel === undefined ? {} : { travel: normalizedTimelog.travel }),
         note: normalizedTimelog.note,
         status: normalizedTimelog.status,
         days: normalizedTimelog.days,
@@ -1454,6 +1457,7 @@ export const saveTimelog = async (updated: Timelog): Promise<Timelog> => {
     eid: canonicalEvent?.id ?? existingTimelog?.eid ?? updated.eid,
     eventSupabaseId: preferredEventSupabaseId,
     days: sortTimelogDays(updated.days),
+    ...(updated.travel === undefined ? {} : { travel: parseTimelogTravel(updated.travel, updated.km) }),
   };
   if (!existingTimelog) {
     const { id: _unsavedId, ...timelogToCreate } = normalizedTimelog;
@@ -1461,6 +1465,9 @@ export const saveTimelog = async (updated: Timelog): Promise<Timelog> => {
   }
 
   if (normalizedTimelog.days.length === 0) {
+    if ((normalizedTimelog.travel ?? existingTimelog.travel)?.length) {
+      throw new Error('Doplňte časový úsek nebo odstraňte cestovné z výkazu.');
+    }
     if (existingTimelog.status !== 'draft' && existingTimelog.status !== 'rejected') throw new Error('Výkaz musí obsahovat alespoň jeden časový úsek.');
     await deleteTimelog(existingTimelog.id, reviewedUpdatedAt);
     return normalizedTimelog;
@@ -1491,6 +1498,7 @@ export const saveTimelog = async (updated: Timelog): Promise<Timelog> => {
 
     let persistedTimelog: Timelog = {
       ...normalizedTimelog,
+      ...(normalizedTimelog.travel === undefined && currentTimelog.travel !== undefined ? { travel: currentTimelog.travel } : {}),
       returnedByRole: returnRoleAfterTransition(currentTimelog, normalizedTimelog.status),
       id: currentTimelog.id,
       eid: currentTimelog.eid,
@@ -1507,6 +1515,9 @@ export const saveTimelog = async (updated: Timelog): Promise<Timelog> => {
     const confirming = currentTimelog.status === 'pending_crew_confirmation'
       && ['pending_ch','pending_coo'].includes(persistedTimelog.status);
     if (correcting || confirming) {
+      if (confirming && !sameTimelogTravel(currentTimelog.travel, persistedTimelog.travel)) {
+        throw new Error('Změněné cestovné může Crew potvrdit nebo vrátit s důvodem.');
+      }
       const reason = correcting ? persistedTimelog.reviewNote?.trim() ?? '' : '';
       if (correcting && !reason) throw new Error('Uveďte důvod úpravy pro crew.');
       assertTimelogComplete(persistedTimelog);
@@ -1550,6 +1561,7 @@ export const saveTimelog = async (updated: Timelog): Promise<Timelog> => {
         expectedUpdatedAt,
         expectedStatus: currentTimelog.status,
         km: persistedTimelog.km,
+        ...(normalizedTimelog.travel === undefined ? {} : { travel: persistedTimelog.travel }),
         note: persistedTimelog.note,
         status: persistedTimelog.status,
         days: persistedTimelog.days,

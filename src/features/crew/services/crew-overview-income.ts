@@ -1,5 +1,5 @@
 import { format, isValid, parseISO } from 'date-fns';
-import { KM_RATE } from '../../../data';
+import { timelogTravelAmount } from '../../timelogs/services/timelog-travel';
 import type { Contractor, Event, Timelog } from '../../../types';
 import { calculateDayHours, calculateDayMealAllowance } from '../../../utils';
 import { hasApprovedHours } from '../../timelogs/services/timelog-approval-state';
@@ -13,7 +13,7 @@ export function crewIncomeDays(reports: Timelog[], contractor: Contractor, event
     const earned = hasApprovedHours(report);
     if (!earned && report.status !== 'pending_ch' && report.status !== 'pending_coo') continue;
     const event = eventFor(report);
-    const travel = Math.round(report.km * KM_RATE);
+    const travel = Math.round(timelogTravelAmount(report));
     if (!report.days.length) {
       const date = parseISO(event?.startDate ?? '');
       if (isValid(date)) result.push({ date, amount: travel, earned });

@@ -1,6 +1,6 @@
 import { ArrowRight, ChevronDown } from 'lucide-react';
 import type { Timelog, TimelogChangeSnapshot } from '../../../types';
-import { correctionDayChanges } from '../services/timelog-change-summary';
+import { correctionDayChanges, correctionTravelChanges, displayTimelogKm } from '../services/timelog-change-summary';
 import { reportDayLabel } from './timelog-summary-format';
 
 type Values = TimelogChangeSnapshot['before'];
@@ -25,7 +25,12 @@ function historyRows(before: Values, after: Values, showNote: boolean): HistoryR
       }
     }
   }
-  if (before.km !== after.km) rows.push({ date: 'Výkaz', label: 'Cestovné', before: `${before.km} km`, after: `${after.km} km` });
+  for (const { date, trips } of correctionTravelChanges(before, after)) {
+    for (const trip of trips) {
+      rows.push(...trip.filter(row => row.before !== row.after).map(row => ({ ...row, date: reportDayLabel(date) })));
+    }
+  }
+  if (before.km !== after.km) rows.push({ date: 'Výkaz', label: 'Dříve vykázané cestovné', before: displayTimelogKm(before.km), after: displayTimelogKm(after.km) });
   if (showNote && before.note.trim() !== after.note.trim()) rows.push({ date: 'Výkaz', label: 'Poznámka', before: before.note || '—', after: after.note || '—' });
   return rows;
 }

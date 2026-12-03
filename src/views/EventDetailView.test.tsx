@@ -62,7 +62,6 @@ type MockEventMapPreviewProps = {
   address?: string | null;
   locationLat?: number | null;
   locationLng?: number | null;
-  googleMapsUrl?: string;
 };
 
 const eventMapPreviewMock = vi.hoisted(() => vi.fn());
@@ -72,17 +71,12 @@ vi.mock('../features/events/components/EventMapPreview', () => ({
     eventMapPreviewMock(props);
 
     return (
-      <a
+      <div
         data-testid="event-map-preview"
-        href={props.googleMapsUrl}
-        target="_blank"
-        rel="noreferrer"
         data-address={props.address ?? ''}
         data-location-lat={props.locationLat ?? ''}
         data-location-lng={props.locationLng ?? ''}
-      >
-        Otevřít mapu
-      </a>
+      />
     );
   },
 }));
@@ -927,7 +921,7 @@ describe('EventDetailView', () => {
     expect(container.querySelector('.nodu-mobile-event-floating-panel--compact')).toBeInTheDocument();
   });
 
-  it('places meeting details in the info card and moves assigned crew below description', async () => {
+  it('places the map and navigation above the meeting point and contact on mobile', async () => {
     mobileMockState.isMobile = true;
     const eventWithMeeting = {
       ...event,
@@ -937,6 +931,7 @@ describe('EventDetailView', () => {
       locationLat: 50.0929,
       locationLng: 14.4502,
       meetingLocation: 'H15',
+      contactPerson: 'Jana Malá',
       description: '• Sraz u hlavního vstupu.\n- Po akci úklid skladu.',
     };
 
@@ -994,26 +989,26 @@ describe('EventDetailView', () => {
 
     render(<EventDetailView />);
 
-    const mapPreview = screen.getByTestId('event-map-preview');
+    const location = within(screen.getByRole('region', { name: 'Místo a sraz' }));
+    const mapPreview = location.getByTestId('event-map-preview');
 
     expect(eventMapPreviewMock).toHaveBeenCalledWith(expect.objectContaining({
       address: 'Rohanske nabrezi 678/23, Praha',
       locationLat: 50.0929,
       locationLng: 14.4502,
-      googleMapsUrl: 'https://www.google.com/maps/search/?api=1&query=50.0929%2C14.4502&query_place_id=ChIJ-event-place',
     }));
-    expect(mapPreview).toHaveAttribute(
+    const navigation = location.getByRole('link', { name: 'Navigovat' });
+    expect(navigation).toHaveAttribute(
       'href',
-      'https://www.google.com/maps/search/?api=1&query=50.0929%2C14.4502&query_place_id=ChIJ-event-place',
+      'https://www.google.com/maps/dir/?api=1&destination=50.0929%2C14.4502&destination_place_id=ChIJ-event-place&dir_action=navigate',
     );
-    expect(screen.getByText('Adresa')).toBeInTheDocument();
-    expect(screen.getByText('Rohanske nabrezi 678/23, Praha')).toBeInTheDocument();
-    expect(screen.getByText('Sraz')).toBeInTheDocument();
-    expect(screen.getByText('H15')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Otevřít mapu/i })).toHaveAttribute(
-      'href',
-      'https://www.google.com/maps/search/?api=1&query=50.0929%2C14.4502&query_place_id=ChIJ-event-place',
-    );
+    expect(location.queryByText('Adresa')).toBeNull();
+    expect(location.queryByText('Rohanske nabrezi 678/23, Praha')).toBeNull();
+    const meeting = location.getByText('H15');
+    const contact = location.getByRole('button', { name: 'Kontakt Jana Malá' });
+    expect(mapPreview.compareDocumentPosition(navigation) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(navigation.compareDocumentPosition(meeting) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(meeting.compareDocumentPosition(contact) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Kde se potkáme' })).not.toBeInTheDocument();
     expect(screen.queryByText('Provoz · 12.0h')).not.toBeInTheDocument();
     expect(screen.getByText('Rozpracované')).toBeInTheDocument();

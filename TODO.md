@@ -83,6 +83,18 @@ a zařazení do plánu dokončení zatím nejsou rozhodnuté.
 
 ## Nápady a další rozvoj mimo dokončení první verze
 
+- [ ] **Agenturní přístup pro doplnění kapacity na vlastních akcích.** NODU je
+  v roli poptávajícího. Agenturní účet není profil jednotlivého člena crew.
+  Koordinátor zpřístupní vybrané směny pozvaným agenturám a uvede chybějící
+  počet lidí. Agentura nabídne počet, klidně jen část, cenu a podmínky
+  (např. minimální počet hodin nebo dopravu). Koordinátor porovná celkové
+  náklady a nabídky schválí; teprve schválené počty se započítají do obsazení,
+  bez přeobsazení směny. Agentura vidí jen jí zpřístupněné směny a vlastní
+  nabídky, ne interní seznam crew ani nabídky ostatních.
+  Začít pilotem s jednou stávající agenturou. Před návrhem ověřit, zda nabízí
+  nejdřív kapacitu a jména dodává později, nebo hlásí rovnou konkrétní lidi.
+  Později zvážit návrhy poptávek a automatická upozornění schváleným agenturám
+  při chybějící kapacitě. Potvrzení lidí a ceny zůstává u koordinátora.
 - [ ] Další čitelnost kalendáře a akcí; nadcházející akce crew případně tabulkově.
   Navázat na existující obrazovky, nezačínat je znovu.
 - [ ] Prověřit konkrétní hlášení grafu/hodin projektů: pouze instal, Gala Brno.

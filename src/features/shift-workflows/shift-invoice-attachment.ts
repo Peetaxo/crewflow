@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { supabase } from '../../lib/supabase';
 import { billingDate } from '../invoice-billing/contract';
+import { isFutureInvoiceDate, type InvoiceBuyer } from '../invoice-billing/invoice-pdf-fields';
 import { openInvoicePdfUrl } from '../invoices/services/invoice-pdf-download';
 import { getInvoicePdfDownloadUrl } from '../invoices/services/invoice-pdf.service';
 import { canonicalUuid, ShiftWorkflowError } from './shift-workflows.contract';
@@ -9,13 +10,16 @@ export const MAX_SHIFT_INVOICE_PDF_BYTES = 5 * 1024 * 1024;
 
 const attachment = z.object({ id: canonicalUuid, invoice_number: z.string().min(1), issue_date: billingDate,
   due_date: billingDate, total_amount: z.number().finite().nonnegative(), storage_path: z.string().min(1) });
+const customerIdentity = z.object({ name: z.string(), ico: z.string().nullable(), dic: z.string().nullable(),
+  street: z.string().nullable(), zip: z.string().nullable(), city: z.string().nullable(), country: z.string().nullable() });
 const availability = z.object({ eligible: z.boolean(), customer_id: canonicalUuid.nullable(),
-  customer_name: z.string().nullable(), attachment: attachment.nullable() });
-export type ShiftInvoiceAvailability = Required<Omit<z.infer<typeof availability>, 'attachment'>> & {
+  customer_name: z.string().nullable(), customer_identity: customerIdentity.nullish(), attachment: attachment.nullable() });
+export type ShiftInvoiceAvailability = Required<Omit<z.infer<typeof availability>, 'attachment' | 'customer_identity'>> & {
+  customer_identity?: InvoiceBuyer | null;
   attachment: Required<z.infer<typeof attachment>> | null;
 };
 export interface ShiftInvoiceFields {
-  invoiceNumber: string; issueDate: string; dueDate: string; totalAmount: string;
+  invoiceNumber: string; issueDate: string; dueDate: string; totalAmount: string; taxableSupplyDate?: string;
 }
 export type ShiftInvoiceChange = { kind: 'remove' } | (ShiftInvoiceFields & {
   kind: 'replace'; requestId: string; customerId: string; file: File;
@@ -66,6 +70,12 @@ export function validateShiftInvoiceReplacement(input: Omit<ShiftInvoiceReplacem
   }
   const totalAmount = input.totalAmount.trim().replace(',', '.');
   if (!/^\d{1,10}(?:\.\d{1,2})?$/.test(totalAmount)) throw invalid('Zadejte celkovou částku v Kč nejvýše na dvě desetinná místa.');
+  if (input.taxableSupplyDate !== undefined) {
+    if (!billingDate.safeParse(input.taxableSupplyDate).success || input.taxableSupplyDate.startsWith('0000')
+      || input.taxableSupplyDate > input.issueDate) throw invalid('DUZP musí být platné datum nejpozději v den vystavení.');
+    if (isFutureInvoiceDate(input.issueDate)) throw invalid('Datum vystavení dokladu s DPH nesmí být v budoucnosti.');
+    if (Number(totalAmount) <= 0) throw invalid('U dokladu s DPH zadejte kladnou částku k úhradě.');
+  }
   if (!canonicalUuid.safeParse(input.customerId).success || !canonicalUuid.safeParse(input.requestId).success) throw unavailable();
   return { ...input, file: input.file!, invoiceNumber, totalAmount: Number(totalAmount).toFixed(2) };
 }
@@ -87,11 +97,12 @@ export async function stageShiftInvoiceAttachment(client: ShiftInvoiceUploadClie
   timelogIds: string[], assertCurrent: () => void) {
   assertCurrent();
   if (!client) throw unavailable();
-  const { requestId, customerId, invoiceNumber, issueDate, dueDate, totalAmount, file } = validateShiftInvoiceReplacement(input);
+  const { requestId, customerId, invoiceNumber, issueDate, dueDate, totalAmount, taxableSupplyDate, file } = validateShiftInvoiceReplacement(input);
   const body = new FormData();
   for (const [key, value] of Object.entries({ requestId, timelogIds: JSON.stringify(timelogIds), customerId, invoiceNumber, issueDate, dueDate, totalAmount, file })) {
     body.append(key, value);
   }
+  if (taxableSupplyDate !== undefined) body.append('taxableSupplyDate', taxableSupplyDate);
   let response: Result;
   try { response = await client.invoke('upload-shift-invoice', { body }); }
   catch (cause) { assertCurrent(); throw await uploadError(cause); }

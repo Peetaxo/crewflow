@@ -38,6 +38,15 @@ describe('billing I/O', () => {
     await expect(service.execute({ ...scope, role: 'coo' }, makeBillingCommand({ kind: 'review', statementId: id(8), documentId: id(10), expectedUpdatedAt: version, decision: 'accept', note: '' }), () => true)).rejects.toMatchObject({ kind: 'denied' });
     expect(rpc).not.toHaveBeenCalled();
   });
+  it('sends confirmed VAT issuance through the exact, idempotent statement command', async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: { statement: billingSnapshotFixture().statements[0] } });
+    const service = createBillingService({ rpc });
+    const command = makeBillingCommand({ kind: 'confirm-vat', statementId: id(8), expectedUpdatedAt: version, expectedTotalAmount: 3025, confirmed: true });
+    await service.execute(scope, command, () => true);
+    expect(rpc).toHaveBeenCalledWith('confirm_invoice_billing_vat', {
+      p_request_id: command.requestId, p_statement_id: id(8), p_expected_updated_at: version, p_expected_total_amount: 3025, p_confirmed: true,
+    });
+  });
   it.each(['PT409', '40001'])('recognizes version conflicts %s', async (code) => {
     const service = createBillingService({ rpc: vi.fn().mockResolvedValue({ error: { code } }) });
     await expect(service.read(scope)).rejects.toMatchObject({ kind: 'conflict' });
@@ -56,6 +65,21 @@ describe('billing I/O', () => {
     const body = options.body as FormData;
     expect([...body.keys()].sort()).toEqual(['dueDate', 'expectedUpdatedAt', 'file', 'invoiceNumber', 'issueDate', 'requestId', 'statementId']);
     expect(body.get('expectedUpdatedAt')).toBe(version); expect(body.get('requestId')).toBe(command.requestId);
+  });
+
+  it('passes a VAT original gross amount and DUZP explicitly for server validation', async () => {
+    const document = billingDocumentFixture();
+    const statement = { ...billingSnapshotFixture().statements[0], status: 'document_pending', active_document_id: document.id };
+    const invoke = vi.fn().mockResolvedValue({ data: { statement, document: { ...document, total_amount: 2823.33 } } });
+    const service = createBillingService({ rpc: vi.fn(), functions: { invoke } });
+    const file = new File(['%PDF-content'], 'original.pdf', { type: 'application/pdf' });
+    vi.spyOn(file, 'slice').mockReturnValue({ arrayBuffer: async () => new TextEncoder().encode('%PDF-').buffer } as Blob);
+    await service.execute(scope, makeBillingCommand({ kind: 'upload', statementId: id(8), expectedUpdatedAt: version,
+      invoiceNumber: 'EXT-01', issueDate: '2026-10-15', dueDate: '2026-10-29', file,
+      vat: { taxableSupplyDate: '2026-10-01', totalAmount: 2823.33 } }), () => true);
+    const body = invoke.mock.calls[0][1].body as FormData;
+    expect(body.get('taxableSupplyDate')).toBe('2026-10-01');
+    expect(body.get('totalAmount')).toBe('2823.33');
   });
 
 });

@@ -108,6 +108,26 @@ const setup = () => {
   };
 };
 
+test("stages the VAT taxable day and gross and rejects a different VAT retry", async () => {
+  const fixture = setup();
+  const vat = { taxableSupplyDate: "2026-11-17", totalAmount: "1210.00" };
+  const created = await fixture.send(makeRequest(vat));
+  assert.equal(created.status, 200);
+  assert.equal(fixture.saved?.p_total_amount, 1210);
+  assert.equal(fixture.saved?.p_taxable_supply_date, "2026-11-17");
+  assert.equal((await fixture.send(makeRequest(vat))).status, 200);
+  const conflict = await fixture.send(makeRequest({ ...vat, taxableSupplyDate: "2026-11-18" }));
+  assert.equal(conflict.status, 409);
+  assert.deepEqual(await conflict.json(), { error: "invoice_billing_request_reuse" });
+});
+
+test("rejects a malformed staged VAT date before storage lookup", async () => {
+  const fixture = setup();
+  const response = await fixture.send(makeRequest({ taxableSupplyDate: "2026-11-31" }));
+  assert.equal(response.status, 400);
+  assert.deepEqual(fixture.events, ["authorize"]);
+});
+
 test("requires a bearer before admitting multipart data", async () => {
   const fixture = setup();
   const response = await fixture.send(makeRequest({}, null));

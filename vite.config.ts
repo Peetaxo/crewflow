@@ -12,6 +12,17 @@ export default defineConfig(() => ({
     },
   },
   plugins: [react()],
+  build: {
+    rolldownOptions: {
+      output: {
+        // Capacitor's iOS asset handler has a JavaScript MIME fallback for .js.
+        // Keep the PDF module worker on that path when .mjs isn't registered.
+        assetFileNames: ({ names }) => names.includes("pdf.worker.min.mjs")
+          ? "assets/pdf-worker-[hash].js"
+          : "assets/[name]-[hash][extname]",
+      },
+    },
+  },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

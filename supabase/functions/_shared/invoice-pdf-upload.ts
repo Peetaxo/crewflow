@@ -18,7 +18,7 @@ export type InvoicePdfInput = {
 export const isUuid = (value: string) =>
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 
-const realDate = (value: string) =>
+export const isInvoiceDate = (value: string) =>
   /^(?!0000)\d{4}-\d{2}-\d{2}$/.test(value) &&
   Number.isFinite(Date.parse(value)) &&
   new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
@@ -34,8 +34,8 @@ export const validateInvoicePdf = (input: InvoicePdfInput): string | null => {
     return "invoice_billing_pdf_header_invalid";
   }
   if (
-    !input.invoiceNumber.trim() || !realDate(input.issueDate) ||
-    !realDate(input.dueDate) || input.dueDate < input.issueDate
+    !input.invoiceNumber.trim() || !isInvoiceDate(input.issueDate) ||
+    !isInvoiceDate(input.dueDate) || input.dueDate < input.issueDate
   ) return "invoice_billing_document_metadata_invalid";
   return null;
 };
@@ -115,5 +115,6 @@ export const readInvoicePdfForm = async (request: Request) => {
     }
     return values[0];
   };
-  return { file, field };
+  const optionalField = (name: string) => form.has(name) ? field(name) : undefined;
+  return { file, field, optionalField };
 };

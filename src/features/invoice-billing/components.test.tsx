@@ -23,8 +23,25 @@ describe('billing consent and document decisions', () => {
     const preview = screen.getByText('Přesný finanční náhled').closest('details')!;
     expect(within(preview).getByText('Koncový klient')).toBeVisible(); expect(within(preview).getAllByText(/8 h 20 min/).length).toBeGreaterThan(0);
     fireEvent.click(issue); expect(submit).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('radio', { name: 'Nejsem plátce DPH' }));
     fireEvent.click(screen.getByRole('checkbox')); fireEvent.click(issue);
     expect(submit).toHaveBeenCalledWith(expect.objectContaining({ kind: 'confirm', statementId: s.id, expectedUpdatedAt: s.updatedAt, nonVatConfirmed: true }));
+  });
+  it('adds VAT to the approved base only after choosing the domestic VAT path and accepting this invoice', () => {
+    const submit = vi.fn();
+    const original = data().statements[0];
+    const s = { ...original, totalAmount: 2500, supplierSnapshot: { ...original.supplierSnapshot, dic: 'CZ12345678' } };
+    render(<BillingStatementCard statement={s} documents={[]} jobs={[]} scope={scope} onCommand={submit} onDownload={vi.fn()} onBillingSettings={vi.fn()} busy={false} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Vystavit mým jménem' }));
+    const issue = screen.getByRole('button', { name: 'Potvrdit a vystavit fakturu' });
+    expect(issue).toBeDisabled();
+    fireEvent.click(screen.getByRole('radio', { name: 'Jsem plátce DPH' }));
+    expect(screen.getByText('DPH (21 %)')).toBeVisible();
+    expect(screen.getByText(/3\s*025,00/)).toBeVisible();
+    expect(issue).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(issue);
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({ kind: 'confirm-vat', expectedTotalAmount: 3025, confirmed: true, statementId: s.id }));
   });
   it.each(['Vystavit mým jménem', 'Nahrát vlastní PDF'])('opens the exact collapsed preview before %s without submitting or granting consent', (action) => {
     const submit = vi.fn();
@@ -47,7 +64,8 @@ describe('billing consent and document decisions', () => {
       expect(screen.getByRole('checkbox')).not.toBeChecked();
       expect(screen.getByRole('button', { name: 'Potvrdit a vystavit fakturu' })).toBeDisabled();
     } else {
-      expect(screen.getByRole('button', { name: 'Nahrát originál ke kontrole CH' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Vybrat PDF' })).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Odeslat PDF ke kontrole' })).not.toBeInTheDocument();
       expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
     }
   });

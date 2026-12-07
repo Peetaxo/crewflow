@@ -7,6 +7,8 @@ const exact = { statementId: billingUuid, expectedUpdatedAt: billingVersion };
 const commandSchema = z.discriminatedUnion('kind', [
   z.object({ ...base, kind: z.literal('consent'), enabled: z.boolean(), expectedUpdatedAt: billingVersion.nullable(), nonVatConfirmed: z.boolean() }).strict(),
   z.object({ ...base, ...exact, kind: z.literal('confirm'), nonVatConfirmed: z.boolean() }).strict(),
+  z.object({ ...base, ...exact, kind: z.literal('confirm-vat'), confirmed: z.boolean(),
+    expectedTotalAmount: z.number().finite().nonnegative() }).strict(),
   z.object({ ...base, ...exact, kind: z.literal('refresh') }).strict(),
   z.object({ ...base, ...exact, kind: z.literal('review'), documentId: billingUuid, decision: z.enum(['accept', 'return']), note: z.string() }).strict(),
   z.object({ ...base, kind: z.literal('prepare'), timelogIds: z.array(billingUuid).min(1) }).strict(),
@@ -14,6 +16,7 @@ const commandSchema = z.discriminatedUnion('kind', [
     sources: z.array(z.object({ timelogId: billingUuid, expectedUpdatedAt: billingVersion, km: z.number().finite().min(0).max(99999999.99).refine((v) => Number(v.toFixed(2)) === v) }).strict()).min(1) }).strict(),
   z.object({ ...base, ...exact, kind: z.literal('retry'), jobId: billingUuid, expectedJobUpdatedAt: billingVersion }).strict(),
   z.object({ ...base, ...exact, kind: z.literal('upload'), invoiceNumber: z.string().trim().min(1), issueDate: billingDate, dueDate: billingDate,
+    vat: z.object({ taxableSupplyDate: billingDate, totalAmount: z.number().finite().positive() }).strict().optional(),
     file: z.custom<File>((v) => typeof File !== 'undefined' && v instanceof File) }).strict(),
 ]);
 export type BillingCommand = z.infer<typeof commandSchema>;
@@ -29,6 +32,10 @@ export function makeBillingCommand(input: NewBillingCommand): BillingCommand {
 export function toBillingError(error: unknown): BillingError {
   if (error instanceof BillingError) return error;
   const value = error as { code?: string; status?: number; message?: string } | null;
+  if (value?.message?.includes('invoice_billing_vat_consent_conflict'))
+    return new BillingError('conflict', 'V nastavení vypněte trvalý souhlas pro neplátce DPH. Potom znovu otevřete podklad.');
+  if (value?.message?.includes('invoice_billing_vat_job_conflict'))
+    return new BillingError('conflict', 'Podklad se zpracovává podle dřívějšího souhlasu. Obnovte faktury a zkontrolujte výsledek.');
   if (['PT409', '40001', '409', '23505'].includes(value?.code ?? '') || value?.status === 409)
     return new BillingError('conflict', 'Podklad, údaje nebo schválení se změnily. Obnovte náhled a potvrďte nový požadavek.');
   if (['42501', '401', '403'].includes(value?.code ?? '') || [401, 403].includes(value?.status ?? 0))
@@ -83,7 +90,8 @@ export function createBillingService(client: BillingClient | null) {
       const requiredRole = c.kind === 'review' ? 'crewhead' : ['prepare', 'repair'].includes(c.kind) ? 'coo' : c.kind === 'retry' ? null : 'crew';
       if ((requiredRole && scope.role !== requiredRole) || (c.kind === 'retry' && !['crew', 'coo'].includes(scope.role)))
         throw new BillingError('denied', 'K tomuto kroku fakturace nemáte oprávnění.');
-      if ((c.kind === 'confirm' && !c.nonVatConfirmed) || (c.kind === 'consent' && c.enabled && !c.nonVatConfirmed)
+      if ((c.kind === 'confirm' && !c.nonVatConfirmed) || (c.kind === 'confirm-vat' && !c.confirmed)
+        || (c.kind === 'consent' && c.enabled && !c.nonVatConfirmed)
         || (c.kind === 'review' && c.decision === 'return' && !c.note.trim())) throw new BillingError('invalid', 'Doplňte výslovné potvrzení nebo důvod vrácení.');
       const args: Record<string, unknown> = { p_request_id: c.requestId };
       if ('statementId' in c) { args.p_statement_id = c.statementId; args.p_expected_updated_at = c.expectedUpdatedAt; }
@@ -91,6 +99,7 @@ export function createBillingService(client: BillingClient | null) {
       switch (c.kind) {
         case 'consent': return parseBillingConsent(await call('set_self_billing_consent', { ...args, p_enabled: c.enabled, p_expected_updated_at: c.expectedUpdatedAt, p_non_vat_confirmed: c.nonVatConfirmed }));
         case 'confirm': data = await call('confirm_invoice_billing', { ...args, p_non_vat_confirmed: c.nonVatConfirmed }); break;
+        case 'confirm-vat': data = await call('confirm_invoice_billing_vat', { ...args, p_expected_total_amount: c.expectedTotalAmount, p_confirmed: c.confirmed }); break;
         case 'refresh': data = await call('refresh_invoice_billing_preview', args); break;
         case 'prepare': data = await call('prepare_invoice_billing_selection', { ...args, p_timelog_ids: c.timelogIds }); break;
         case 'review': data = await call('review_invoice_billing_document', { ...args, p_document_id: c.documentId, p_decision: c.decision, p_note: c.note }); break;
@@ -104,6 +113,10 @@ export function createBillingService(client: BillingClient | null) {
           if (header !== '%PDF-') throw new BillingError('invalid', 'Soubor nemá platnou hlavičku PDF.');
           const body = new FormData();
           for (const field of ['requestId', 'statementId', 'expectedUpdatedAt', 'invoiceNumber', 'issueDate', 'dueDate'] as const) body.append(field, c[field]);
+          if (c.vat) {
+            body.append('taxableSupplyDate', c.vat.taxableSupplyDate);
+            body.append('totalAmount', c.vat.totalAmount.toFixed(2));
+          }
           body.append('file', c.file);
           try {
             // The header read yielded control; never send a prior scope's PDF.

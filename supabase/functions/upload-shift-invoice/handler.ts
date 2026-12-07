@@ -1,5 +1,6 @@
 import {
   assertSameUpload,
+  isInvoiceDate,
   isUuid,
   readInvoicePdfForm,
   sha256,
@@ -23,6 +24,7 @@ export type Registration = {
   p_issue_date: string;
   p_due_date: string;
   p_total_amount: number;
+  p_taxable_supply_date?: string;
 };
 
 export interface ShiftInvoiceUploadStore {
@@ -69,7 +71,7 @@ const parseTimelogIds = (value: string): string[] => {
 };
 
 const parseUpload = async (request: Request, userId: string) => {
-  const { file, field } = await readInvoicePdfForm(request);
+  const { file, field, optionalField } = await readInvoicePdfForm(request);
   const requestId = field("requestId").toLowerCase();
   const customerId = field("customerId").toLowerCase();
   if (!isUuid(requestId) || !isUuid(customerId)) {
@@ -80,9 +82,12 @@ const parseUpload = async (request: Request, userId: string) => {
   const issueDate = field("issueDate");
   const dueDate = field("dueDate");
   const amount = field("totalAmount").trim();
+  const taxableSupplyDate = optionalField("taxableSupplyDate");
   if (
     [...invoiceNumber].length > 120 || invoiceNumber.includes("\0") ||
-    !/^0*\d{1,10}(?:\.\d{1,2})?$/.test(amount)
+    !/^0*\d{1,10}(?:\.\d{1,2})?$/.test(amount) ||
+    (taxableSupplyDate !== undefined &&
+      (!isInvoiceDate(taxableSupplyDate) || taxableSupplyDate > issueDate || Number(amount) <= 0))
   ) throw new UploadError("invoice_billing_document_metadata_invalid");
   const bytes = new Uint8Array(await file.arrayBuffer());
   const invalid = validateInvoicePdf({
@@ -106,6 +111,7 @@ const parseUpload = async (request: Request, userId: string) => {
     p_issue_date: issueDate,
     p_due_date: dueDate,
     p_total_amount: Number(amount),
+    ...(taxableSupplyDate !== undefined && { p_taxable_supply_date: taxableSupplyDate }),
   };
   return { bytes, payload };
 };
@@ -185,6 +191,7 @@ export const handleShiftInvoiceUpload = async (
       case "invoice_billing_request_reuse":
         return json({ error: dbError.message }, 409);
       case "invoice_billing_document_invalid":
+      case "invoice_billing_vat_taxable_supply_date_invalid":
         return json({ error: "invoice_billing_document_metadata_invalid" }, 400);
     }
     if (dbError?.code === "42501") {

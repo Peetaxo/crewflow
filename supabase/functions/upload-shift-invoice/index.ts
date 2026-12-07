@@ -74,7 +74,9 @@ Deno.serve((request) =>
       },
       async register(payload) {
         const { data, error } = await service.rpc(
-          "register_shift_invoice_upload",
+          payload.p_taxable_supply_date === undefined
+            ? "register_shift_invoice_upload"
+            : "register_shift_invoice_upload_vat",
           payload,
         );
         if (error) throw error;

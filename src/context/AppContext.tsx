@@ -391,6 +391,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     currentTab, setCurrentTab,
     setNavigationGuardMessage,
     openNotificationTarget,
+    notificationFocus,
     settingsSection, setSettingsSection,
     searchQuery, setSearchQuery,
     timelogFilter, setTimelogFilter,

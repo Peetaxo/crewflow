@@ -956,6 +956,7 @@ export interface Database {
           currency: string;
           supplier_snapshot: Json | null;
           customer_snapshot: Json | null;
+          vat_snapshot: Json | null;
           pdf_path: string | null;
           pdf_generated_at: string | null;
           status: InvoiceStatus;
@@ -989,6 +990,7 @@ export interface Database {
           currency?: string;
           supplier_snapshot?: Json | null;
           customer_snapshot?: Json | null;
+          vat_snapshot?: Json | null;
           pdf_path?: string | null;
           pdf_generated_at?: string | null;
           status?: InvoiceStatus;
@@ -1022,6 +1024,7 @@ export interface Database {
           currency?: string;
           supplier_snapshot?: Json | null;
           customer_snapshot?: Json | null;
+          vat_snapshot?: Json | null;
           pdf_path?: string | null;
           pdf_generated_at?: string | null;
           status?: InvoiceStatus;
@@ -1853,6 +1856,16 @@ export interface Database {
     };
     Views: { [_ in never]: never };
     Functions: {
+      confirm_invoice_billing_vat: {
+        Args: {
+          p_request_id: string;
+          p_statement_id: string;
+          p_expected_updated_at: string;
+          p_expected_total_amount: number;
+          p_confirmed: boolean;
+        };
+        Returns: Json;
+      };
       record_my_activity: { Args: Record<string, never>; Returns: undefined }
       read_shift_workflows: { Args: never; Returns: Json }
       save_shift_workflow_atomic: {

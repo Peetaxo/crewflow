@@ -34,7 +34,7 @@ for (
   const [name, count] of [["normal", 1], ["boundary", 5], [
     "thirty-one-rows",
     31,
-  ], ["long-czech-identity", 2]] as const
+  ], ["long-czech-identity", 2], ["vat", 1], ["vat-multipage", 31]] as const
 ) {
   const invoice = name === "long-czech-identity"
     ? {
@@ -67,12 +67,30 @@ for (
     amount_receipts: 0,
     total_amount: 2489.33,
   }));
+  const baseHalers = count * 248933;
+  const vatHalers = Math.round(baseHalers * 21 / 100);
+  const withVat = name === "vat" || name === "vat-multipage";
+  const vatItems = items.map((item, index) => ({
+    ...item,
+    event_name: name === "vat-multipage" && index === 0
+      ? "Příprava a technické zajištění mezinárodní kulturní akce v ústeckém centru včetně spolupráce s místními pořadateli a koordinace účinkujících"
+      : `Ukázková akce ${index + 1}`,
+    hourly_rate: 250,
+    km_rate: 5.6,
+  }));
   const pdf = await renderInvoicePdf({
     invoice: {
       ...invoice,
-      total_amount: Math.round(count * 2489.33 * 100) / 100,
+      total_amount: (baseHalers + (withVat ? vatHalers : 0)) / 100,
+      ...(withVat
+        ? {
+          billing_kind: "self_billing",
+          supplier_snapshot: { ...invoice.supplier_snapshot, vatPayer: true, dic: "CZ12345678" },
+          vat_snapshot: { rate: 21, base_amount: baseHalers / 100, vat_amount: vatHalers / 100, items: vatItems },
+        }
+        : {}),
     },
-    items,
+    items: withVat ? items.map((item) => ({ ...item, hours: 8.33 })) : items,
   });
   await Deno.writeFile(`${output}/${name}.pdf`, pdf);
 }

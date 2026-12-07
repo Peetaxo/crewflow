@@ -1,4 +1,4 @@
-import { billingDate } from './contract';
+import { billingDate, billingVersion } from './contract';
 
 function dateParts(value: string | null | undefined): [number, number, number] | null {
   const parsed = billingDate.safeParse(value);
@@ -11,6 +11,16 @@ function dateParts(value: string | null | undefined): [number, number, number] |
 export function formatBillingDate(value: string | null | undefined): string {
   const parts = dateParts(value);
   return parts ? `${parts[2]}. ${parts[1]}. ${parts[0]}` : 'Neznámé datum';
+}
+
+const paymentDateFormat = new Intl.DateTimeFormat('cs-CZ', {
+  timeZone: 'Europe/Prague', day: 'numeric', month: 'numeric', year: 'numeric',
+});
+
+export function formatBillingPaymentDate(value: string | null | undefined): string {
+  if (!billingVersion.safeParse(value).success) return formatBillingDate(value);
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? paymentDateFormat.format(date) : 'Neznámé datum';
 }
 
 export function formatBillingDateRange(from: string | null | undefined, to: string | null | undefined): string {

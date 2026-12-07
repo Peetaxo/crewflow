@@ -7,6 +7,7 @@ select no_plan();
 select has_function('public','get_shift_invoice_attachment',array['uuid[]'],'owner-scoped invoice attachment lookup');
 select has_function('public','submit_shift_workflow_invoice_atomic',array['uuid','uuid','uuid','uuid','uuid','jsonb','uuid'],'the invoice PDF can be bound in the report submission');
 select has_function('public','register_shift_invoice_upload',array['uuid','uuid[]','uuid','uuid','text','text','bigint','text','date','date','numeric'],'verified staged upload registration');
+select has_function('public','register_shift_invoice_upload_vat',array['uuid','uuid[]','uuid','uuid','text','text','bigint','text','date','date','numeric','date'],'verified staged VAT upload registration');
 select ok(not has_function_privilege('authenticated','public.get_shift_invoice_upload(uuid,uuid)','execute'),'only upload service may read a staging receipt');
 
 do $test$
@@ -37,6 +38,7 @@ declare
   v_scoped jsonb;
   v_merge_ids uuid[]:=array[]::uuid[];
   v_statement_version timestamptz;
+  v_accepted_invoice uuid;
   v_index integer;
 begin
   for v_index in 1..4 loop
@@ -46,7 +48,7 @@ begin
   select id into strict v_crew_profile from public.profiles where user_id=v_crew;
   select id into strict v_ch_profile from public.profiles where user_id=v_ch;
   select id into strict v_coo_profile from public.profiles where user_id=v_coo;
-  update public.profiles set first_name='Syntetický',last_name='Dodavatel',hourly_rate=250,ico='12345678',bank_account='123/0800',
+  update public.profiles set first_name='Syntetický',last_name='Dodavatel',hourly_rate=250,ico='12345678',dic='CZ12345678',bank_account='123/0800',
     billing_street='Testovací 1',billing_zip='10000',billing_city='Praha',billing_country='CZ'
   where id=v_crew_profile;
   delete from public.user_roles where user_id in(v_ch,v_coo);
@@ -56,13 +58,13 @@ begin
   insert into public.projects(id,job_number,name,client_id) values(v_project,'HOURS-SQL','Local invoice hours',v_client);
   update private.notification_control set history_enabled=true,push_enabled=false where singleton;
 
-  -- Matching PDF and resubmission, mismatched PDF, ordinary auto-issue, ordinary manual billing.
-  for v_index in 1..4 loop
+  -- Also exercise VAT matching, gross mismatch, and taxable supply mismatch.
+  for v_index in 1..7 loop
     v_event:=gen_random_uuid();
     v_upload:=gen_random_uuid();
     v_submit:=gen_random_uuid();
     v_round:=gen_random_uuid();
-    v_amount:=case when v_index=2 then 1000 else 1750 end;
+    v_amount:=case when v_index=2 then 1000 when v_index in(5,7) then 2117.50 else 1750 end;
     v_path:='billing-statements/'||v_upload||'/documents/'||v_upload||'.pdf';
     insert into public.events(id,name,project_id,job_number,date_from,date_to,time_from,time_to,status,
       schedule_version,crew_needed,coordinator_profile_id,contact_profile_id,contact_approves_hours,timelog_approver_profile_id,meal_allowance_enabled)
@@ -76,12 +78,16 @@ begin
     execute 'reset role';
     select id into strict v_report from public.timelogs where event_id=v_event and contractor_id=v_crew_profile;
 
-    if v_index in (1,2) then
+    if v_index in (1,2,5,6,7) then
       perform set_config('request.jwt.claims',jsonb_build_object('sub',v_crew,'role','authenticated')::text,true);
       execute 'set local role authenticated';
       v_scoped:=public.get_shift_invoice_attachment(array[v_report]);
       if v_scoped->>'eligible'<>'true' or v_scoped->>'customer_id'<>v_client::text then
         raise exception 'Own draft was not eligible for PDF';
+      end if;
+      if v_scoped->'customer_identity' is distinct from jsonb_build_object('clientId',v_client,'name','Local invoice buyer',
+        'ico','87654321','dic',null,'street','Testovací 2','zip','10000','city','Praha','country','CZ') then
+        raise exception 'Own draft did not return the billing identity used to compare the PDF';
       end if;
       perform set_config('request.jwt.claims',jsonb_build_object('sub',v_other_crew,'role','authenticated')::text,true);
       begin
@@ -94,8 +100,27 @@ begin
       insert into storage.objects(bucket_id,name,metadata)
       values('invoice-pdfs',v_path,'{"size":91,"mimetype":"application/pdf"}');
       execute 'set local role service_role';
-      if public.register_shift_invoice_upload(v_crew,array[v_report],v_client,v_upload,v_path,repeat('a',64),91,
-        'HOURS-INVOICE-'||v_index,v_date,v_date+14,v_amount)->>'attachment_id' is distinct from v_upload::text then
+      if v_index in (5,6,7) then
+        v_state:=public.register_shift_invoice_upload_vat(v_crew,array[v_report],v_client,v_upload,v_path,repeat('a',64),91,
+          'HOURS-INVOICE-'||v_index,v_date,v_date+14,v_amount,v_date-case when v_index=7 then 1 else 0 end);
+        if v_index=5 then
+          if public.register_shift_invoice_upload_vat(v_crew,array[v_report],v_client,v_upload,v_path,repeat('a',64),91,
+            'HOURS-INVOICE-'||v_index,v_date,v_date+14,v_amount,v_date) is distinct from v_state then
+            raise exception 'Staged VAT upload retry did not retain the exact receipt';
+          end if;
+          begin
+            perform public.register_shift_invoice_upload(v_crew,array[v_report],v_client,v_upload,v_path,repeat('a',64),91,
+              'HOURS-INVOICE-'||v_index,v_date,v_date+14,v_amount);
+            raise exception 'VAT original was allowed to replay as a non-VAT upload';
+          exception when invalid_parameter_value then
+            if sqlerrm<>'invoice_billing_request_reuse' then raise; end if;
+          end;
+        end if;
+      else
+        v_state:=public.register_shift_invoice_upload(v_crew,array[v_report],v_client,v_upload,v_path,repeat('a',64),91,
+          'HOURS-INVOICE-'||v_index,v_date,v_date+14,v_amount);
+      end if;
+      if v_state->>'attachment_id' is distinct from v_upload::text then
         raise exception 'Staging receipt did not match the uploaded PDF';
       end if;
       execute 'reset role';
@@ -115,7 +140,7 @@ begin
         'day_type',d.day_type,'note','','meal',null,'meals','[]'::jsonb)) from public.timelog_days d where d.timelog_id=t.id)
     )) into v_payload from public.timelogs t where id=v_report;
 
-    if v_index in (1,2) then
+    if v_index in (1,2,5,6,7) then
       v_state:=public.submit_shift_workflow_invoice_atomic(v_submit,v_round,null,v_crew_profile,v_event,v_payload,v_upload);
       if public.submit_shift_workflow_invoice_atomic(v_submit,v_round,null,v_crew_profile,v_event,v_payload,v_upload) is distinct from v_state then
         raise exception 'Report retry did not preserve the first attachment and result';
@@ -216,6 +241,30 @@ begin
       perform public.set_self_billing_consent(gen_random_uuid(),false,
         (public.get_invoice_billing_snapshot()#>>'{consent,updated_at}')::timestamptz,false);
       execute 'reset role';
+    elsif v_index=5 then
+      select active_document_id into v_document from public.invoice_billing_statements
+      where id=v_statement and id=v_upload and status='document_pending' and consent_grant_id is null;
+      if v_document is null or exists(select 1 from private.invoice_billing_jobs where statement_id=v_statement and kind='issue') then
+        raise exception 'Matching VAT original did not go to ordinary review';
+      end if;
+      perform set_config('request.jwt.claims',jsonb_build_object('sub',v_ch,'role','authenticated')::text,true);
+      execute 'set local role authenticated';
+      v_accepted_invoice:=(public.review_invoice_billing_document(gen_random_uuid(),v_statement,v_document,
+        (select updated_at from public.invoice_billing_statements where id=v_statement),'accept','')#>>'{statement,invoice_id}')::uuid;
+      execute 'reset role';
+      if not exists(select 1 from public.invoices where id=v_accepted_invoice and total_amount=2117.50
+        and pdf_path=v_path and billing_kind='uploaded' and taxable_supply_date=v_date
+        and vat_snapshot='{"rate":21,"base_amount":1750,"vat_amount":367.50}'::jsonb) then
+        raise exception 'Accepted staged VAT original did not preserve the file, tax, and approved base';
+      end if;
+    elsif v_index in (6,7) then
+      if not exists(select 1 from private.shift_invoice_statement_files where statement_id=v_statement
+          and reason=case when v_index=6 then 'amount_changed' else 'tax_details_changed' end)
+        or (select status from public.timelogs where id=v_report)<>'approved'
+        or exists(select 1 from public.invoice_billing_documents where request_id=v_upload)
+        or exists(select 1 from private.invoice_billing_jobs where statement_id=v_statement) then
+        raise exception 'Mismatched VAT original did not keep approved hours separate from the mismatch';
+      end if;
     elsif not exists(select 1 from public.app_notifications where recipient_user_id=v_crew and kind='timelog_approved'
         and target->>'billingStatementId'=v_statement::text) then
       raise exception 'Ordinary manual billing did not offer a link to the approved statement';

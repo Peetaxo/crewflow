@@ -16,7 +16,7 @@ export function BillingInvoiceCard({ invoice: i, role, busy, jobs, onDownload, o
   return <article className={`nodu-panel ${styles.card}`}>
     <header className={styles.cardHeader}>
       <div className={styles.identity}>
-        <span className={`${styles.badge} ${i.status === 'paid' ? styles.success : i.status === 'draft' ? styles.warning : ''}`}>{i.status === 'paid' ? 'Úhrada zaznamenána' : i.status === 'draft' ? 'Historický koncept' : 'K úhradě'}</span>
+        <span className={`${styles.badge} ${i.status === 'paid' ? styles.success : i.status === 'draft' ? styles.warning : ''}`}>{i.status === 'paid' ? 'Uhrazeno' : i.status === 'draft' ? 'Historický koncept' : 'K úhradě'}</span>
         <h3>{i.invoiceNumber || 'Faktura bez čísla'} · {i.job}</h3>
         <p className={styles.muted}>{uploaded ? 'Přijatý originál PDF' : 'Faktura vystavená jménem dodavatele'}</p>
       </div>
@@ -29,6 +29,11 @@ export function BillingInvoiceCard({ invoice: i, role, busy, jobs, onDownload, o
       <div><dt>Splatnost</dt><dd>{formatBillingDate(i.dueDate)}</dd></div>
     </dl>
     <p className={styles.muted}>Vystavení: {formatBillingDate(i.issueDate)}</p>
+    {i.vat && <dl className={styles.vatTotals}>
+      <dt>Základ bez DPH</dt><dd>{money(i.vat.baseAmount)}</dd>
+      <dt>DPH ({i.vat.rate} %)</dt><dd>{money(i.vat.vatAmount)}</dd>
+      <dt>Celkem k úhradě</dt><dd><strong>{money(i.total)}</strong></dd>
+    </dl>}
     <details className={styles.disclosure}>
       <summary>Podrobnosti faktury</summary>
       <dl className={styles.facts}>
@@ -43,7 +48,10 @@ export function BillingInvoiceCard({ invoice: i, role, busy, jobs, onDownload, o
       {!i.billingStatementId && !uploaded && <Button disabled={busy} variant="outline" onClick={() => onLegacyPdf(i.id)}>{i.pdfPath ? 'Přegenerovat historické PDF' : 'Vygenerovat historické PDF'}</Button>}
       {i.billingStatementId && !i.pdfPath && <p>{pendingPdf ? 'PDF se zpracovává.' : 'PDF zatím není dostupné.'}</p>}
       {jobs.filter((j) => j.invoiceId === i.id && j.kind === 'pdf' && j.canRetry && ['crew', 'coo'].includes(role)).map((j) => <Button key={j.id} disabled={busy} variant="outline" onClick={() => onRetry(j)}>Znovu zpracovat PDF stejné faktury</Button>)}
-      {role === 'coo' && i.status === 'sent' && <Button disabled={busy} onClick={() => onPaid(i.id)}>Zaznamenat přijatou úhradu</Button>}
+      {role === 'coo' && i.status === 'sent' && <div className={styles.section}>
+        <p className={styles.muted}>Úhradu zaznamenejte po ověření platby v bankovnictví nebo účetnictví.</p>
+        <Button disabled={busy} onClick={() => onPaid(i.id)}>Zaznamenat přijatou úhradu</Button>
+      </div>}
     </div>
   </article>;
 }

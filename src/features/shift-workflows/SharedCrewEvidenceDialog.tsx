@@ -21,6 +21,9 @@ import { ShiftEvidenceTotal } from './ShiftEvidenceTotal';
 import { ShiftInvoiceAttachment } from './ShiftInvoiceAttachment';
 import type { SharedTimelogEditorProps } from './SharedTimelogEditor';
 import { useShiftInvoiceDraft } from './useShiftInvoiceDraft';
+import { useSelfBillingPreference } from '../invoice-billing/useSelfBillingPreference';
+import { calculateMealAllowance, calculateTotalHours } from '../../utils';
+import { timelogTravelAmount } from '../timelogs/services/timelog-travel';
 
 export function SharedCrewEvidenceDialog({ data, session, actorProfileId, actorUserId, source = appDataSource,
   editorSessionKey, onClose, onBackToReports = onClose, onReload, fromMyReports, initialDate, reviewDraft }: SharedTimelogEditorProps) {
@@ -34,7 +37,8 @@ export function SharedCrewEvidenceDialog({ data, session, actorProfileId, actorU
   const editable = confirming ? frozen : drafts;
   const openedEventId = data.openedEventId ?? data.context.anchorEventId;
   const openedReport = data.context.timelogs.find(item => item.eventSupabaseId === openedEventId);
-  const initialSummary = Boolean(fromMyReports && openedReport && openedReport.status !== 'draft' && openedReport.status !== 'rejected');
+  const initialSummary = Boolean(openedReport && (['approved', 'invoiced', 'paid'].includes(openedReport.status)
+    || fromMyReports && openedReport.status !== 'draft' && openedReport.status !== 'rejected'));
   const travelDraft = useTimelogTravelDraft();
   const [eventId, setEventId] = useState(openedEventId);
   const [selectedDate, setSelectedDate] = useState(initialDate);
@@ -68,6 +72,18 @@ export function SharedCrewEvidenceDialog({ data, session, actorProfileId, actorU
   const invoiceKey = (round ? [...round.timelogIds] : drafts.map(item => item.supabaseId!)).sort().join(',');
   const invoice = useShiftInvoiceDraft(invoiceOwner, invoiceKey, round ? `${round.id}:${round.status}` : 'draft');
   const canEditInvoice = Boolean(invoiceOwner && (!round && drafts.length || confirming));
+  const invoiceReports = round ? frozen : drafts;
+  const sourceReports = invoiceReports.map(part => {
+    const sourceEvent = data.events.find(item => item.supabaseId === part.eventSupabaseId);
+    return { id: part.supabaseId!, eventName: sourceEvent?.name ?? event.name, jobNumber: sourceEvent?.job };
+  });
+  const earlyBase = rate === undefined || !invoiceReports.length || invoiceReports.some(part => !Number.isFinite(part.km))
+    ? null : invoiceReports.reduce((total, part) => {
+      const sourceEvent = data.events.find(item => item.supabaseId === part.eventSupabaseId);
+      return total + Math.round(calculateTotalHours(part.days) * rate * 100) / 100 + timelogTravelAmount(part)
+        + calculateMealAllowance(part.days, { enabled: Boolean(sourceEvent?.mealAllowanceEnabled) });
+    }, 0);
+  const preference = useSelfBillingPreference(invoiceOwner && canEditInvoice ? actorUserId : null, invoiceKey.split(','));
   useEffect(() => {
     if (!state.dirty || state.busy || state.error || working || confirmClose) return;
     const timer = setTimeout(() => { void session.save().catch(() => undefined); }, 800);
@@ -154,9 +170,19 @@ export function SharedCrewEvidenceDialog({ data, session, actorProfileId, actorU
   };
   const sendLabel = drafts.some(item => item.status === 'rejected') ? 'Odeslat znovu ke schválení' : 'Odeslat ke schválení';
   const status = state.busy ? 'Ukládání…' : state.canRetry ? 'Uložení není potvrzené' : state.dirty ? 'Neuložené změny' : undefined;
-  const attachment = invoiceOwner && invoiceKey && <ShiftInvoiceAttachment key={invoiceKey + ':' + round?.status}
-    invoice={invoice} editable={canEditInvoice} waiting={round?.status === 'pending_ch' || round?.status === 'pending_coo'}
-    locked={locked} onChange={() => setError('')} />;
+  const attachment = invoiceOwner && invoiceKey && <div className="grid gap-3">
+    <ShiftInvoiceAttachment key={invoiceKey + ':' + round?.status} sourceReports={sourceReports} baseAmount={earlyBase}
+      invoice={invoice} editable={canEditInvoice} waiting={round?.status === 'pending_ch' || round?.status === 'pending_coo'}
+      locked={locked} onChange={() => setError('')} />
+    {canEditInvoice && preference.available && !invoice.attachment && !invoice.draft && <section aria-label="Vystavit fakturu za mě" className="space-y-2">
+      <Button type="button" variant="outline" aria-pressed={preference.selected} disabled={locked || preference.busy}
+        onClick={() => { void preference.save(!preference.selected); }}>
+        {preference.selected ? 'Vystavení za mě vybráno' : 'Vystavit fakturu za mě'}
+      </Button>
+      {preference.failed && <p role="status">Volbu fakturace se nepodařilo ověřit. Zkuste to znovu nebo ji vyberte po schválení.</p>}
+      <p className="text-sm text-[var(--nodu-text-soft)]">Vystavení potvrdíte po schválení hodin.</p>
+    </section>}
+  </div>;
   const switchCohort = (next: 'confirmation' | 'drafts') => {
     session.setCohort(next);
     setDisputing(false);

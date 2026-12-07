@@ -23,6 +23,7 @@ export interface AppContextType {
   settingsSection: 'menu' | 'profile' | 'appearance' | 'billing' | 'notifications';
   setSettingsSection: (section: 'menu' | 'profile' | 'appearance' | 'billing' | 'notifications') => void;
   openNotificationTarget?: (target: NotificationTarget) => void;
+  notificationFocus?: { tab: string; elementId: string } | null;
   searchQuery: string;
   setSearchQuery: (q: string) => void;
   timelogFilter: string;

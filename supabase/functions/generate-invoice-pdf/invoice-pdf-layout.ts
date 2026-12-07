@@ -32,14 +32,16 @@ export type InvoicePdfLayout = {
   minimumSectionGap: number;
 };
 
-export const buildInvoicePdfLayout = (itemCount: number): InvoicePdfLayout => {
+const paymentY = 72;
+const paymentHeight = 76;
+const minimumSectionGap = 22;
+const minimumSummaryY = paymentY + paymentHeight + minimumSectionGap;
+const standardSummaryHeight = 70;
+
+export const buildInvoicePdfLayout = (itemCount: number, hasVat = false): InvoicePdfLayout => {
   const rowHeight = 18;
-  const summaryHeight = 70;
-  const paymentY = 72;
-  const paymentHeight = 76;
-  const minimumSectionGap = 22;
+  const summaryHeight = standardSummaryHeight + (hasVat ? 24 : 0);
   const naturalSummaryY = 372 - Math.max(itemCount, 1) * rowHeight - 94;
-  const minimumSummaryY = paymentY + paymentHeight + minimumSectionGap;
 
   return {
     page: {
@@ -76,16 +78,27 @@ export const buildInvoicePdfLayout = (itemCount: number): InvoicePdfLayout => {
   };
 };
 export type InvoicePdfPage = { offset: number; count: number; startY: number; summary: boolean };
-export const buildInvoicePdfPages = (itemCount: number, firstStartY = 350): InvoicePdfPage[] => {
+export const buildInvoicePdfPages = (
+  itemCount: number,
+  firstStartY = 350,
+  summaryHeight = standardSummaryHeight,
+  groupEnds?: ReadonlySet<number>,
+): InvoicePdfPage[] => {
   const pages: InvoicePdfPage[] = [];
   let offset = 0;
   let remaining = itemCount;
   let startY = firstStartY;
+  const minimumLastRowY = minimumSummaryY + summaryHeight + 30;
   do {
-    const lastCapacity = Math.max(0, Math.floor((startY - 270) / 18) + 1);
+    const lastCapacity = Math.max(0, Math.floor((startY - minimumLastRowY) / 18) + 1);
     const capacity = Math.max(0, Math.floor((startY - 64) / 18) + 1);
     if (remaining <= lastCapacity) { pages.push({ offset, count: remaining, startY, summary: true }); break; }
-    const count = Math.min(capacity, Math.max(0, remaining - 1));
+    const maximumCount = Math.min(capacity, Math.max(0, remaining - 1));
+    let count = maximumCount;
+    if (groupEnds) {
+      while (count > 0 && !groupEnds.has(offset + count)) count--;
+      if (count === 0) count = maximumCount;
+    }
     pages.push({ offset, count, startY, summary: false });
     remaining -= count; offset += count; startY = 730;
   } while (remaining >= 0);

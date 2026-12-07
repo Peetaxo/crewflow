@@ -129,6 +129,14 @@ describe('project financial summary', () => {
     expect(projects.getProjectSummary('AK002', data)!.costs).toEqual(amount(3000, 100, 200, 300));
     expect(projects.getProjectSummary('AK001', data)!.hasUnknownInvoiceAllocation).toBe(false);
   });
+  it('reconciles VAT invoices against their approved net costs and preserves the gross invoice', () => {
+    const billed = invoice({ hAmt: 2500, kAmt: 0, mealAmt: 0, receiptAmt: 0, total: 3025,
+      vat: { baseAmount: 2500, rate: 21, vatAmount: 525 }, items: [{ id: 'taxable', jobNumber: 'AK001', ...amount(2500) }] });
+    const summary = projects.getProjectSummary('AK001', snapshot({ invoices: [billed] }))!;
+    expect(summary.invoices).toEqual([{ invoice: billed, share: amount(2500) }]);
+    expect(summary.stages.invoiced.total).toBe(2500);
+    expect(summary.hasUnknownInvoiceAllocation).toBe(false);
+  });
   it.each([
     undefined,
     [{ id: 'partial', jobNumber: 'AK001', ...amount(1600, 50, 200, 150) }],

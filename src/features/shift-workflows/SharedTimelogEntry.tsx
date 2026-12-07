@@ -13,6 +13,8 @@ import { refreshShiftEvidence, writeShiftEvidenceBatch } from './shift-evidence-
 import SharedTimelogEditor from './SharedTimelogEditor';
 import { NewCrewEvidenceDialog } from '../timelogs/components/NewCrewEvidenceDialog';
 import { ReportEditorFrame } from '../timelogs/components/ReportEditorFrame';
+import { CrewBillingReport } from '../invoice-billing/CrewBillingReport';
+import { useBilling } from '../invoice-billing/useBilling';
 
 function ReportLoadingMark() {
   const host = useRef<HTMLDivElement>(null);
@@ -103,8 +105,18 @@ function EvidenceLoadSession({ workflows, opened, onClose, legacy, fromMyReports
         void load();
       }} />;
   }
-  if (state) return <EvidenceSessionHost key={state.key} data={state.data} signal={state.signal} workflows={workflows}
-    onClose={onClose} onReload={() => { void load(); }} initialDate={initialDate} reviewDraft={reviewDraft.current} fromMyReports={fromMyReports} sessionKey={`${workflows.scopeKey}:${state.key}`} />;
+  if (state) {
+    const evidence = <EvidenceSessionHost key={state.key} data={state.data} signal={state.signal} workflows={workflows}
+      onClose={onClose} onReload={() => { void load(); }} initialDate={initialDate} reviewDraft={reviewDraft.current} fromMyReports={fromMyReports} sessionKey={`${workflows.scopeKey}:${state.key}`} />;
+    const { role, source, profileId } = workflows.scope;
+    const openedEvent = state.data.openedEventId ?? state.data.context.anchorEventId;
+    const approved = state.data.context.timelogs.find(report => report.eventSupabaseId === openedEvent
+      && report.contractorProfileId === profileId && ['approved', 'invoiced', 'paid'].includes(report.status));
+    if (source === 'supabase' && role === 'crew' && approved?.supabaseId) {
+      return <CrewReportFromEvidence key={state.key} reportId={approved.supabaseId} onClose={onClose} fallback={evidence} />;
+    }
+    return evidence;
+  }
   return <Dialog.Root open onOpenChange={open => { if (!open) onClose(); }}><Dialog.Portal>
     <Dialog.Overlay className="fixed inset-0 z-[90] bg-black/40" />
     <Dialog.Content ref={swipe} data-approval-report className="report-screen" aria-describedby={undefined}
@@ -126,4 +138,18 @@ export default function SharedTimelogEntry({ legacy }: { legacy: ReactNode }) {
   const identity = editingTimelog.supabaseId ?? `local:${editingTimelog.id}`;
   return <EvidenceLoadSession key={`${workflows.scopeKey}:${identity}:${editingTimelog.eid}:${editingTimelog.contractorProfileId}`} workflows={workflows}
     opened={editingTimelog} initialDate={editingTimelogDate} fromMyReports={currentTab === 'my-timelogs'} onClose={() => setEditingTimelog(null)} legacy={legacy} />;
+}
+
+function CrewReportFromEvidence({ reportId, onClose, fallback }: { reportId: string; onClose: () => void; fallback: ReactNode }) {
+  const billing = useBilling();
+  const statement = billing.query.data?.statements.find(item => item.sources.some(source => source.timelogId === reportId));
+  if (statement) return <CrewBillingReport statement={statement} billing={billing} onClose={onClose} />;
+  if (billing.query.isPending && !billing.query.error) return <Dialog.Root open onOpenChange={open => { if (!open) onClose(); }}>
+    <Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-[90] bg-black/40" />
+      <Dialog.Content className="report-screen" data-approval-report aria-describedby={undefined}>
+        <ReportEditorFrame title="Souhrn výkazu" role="crew" backLabel="Zavřít výkaz" onBack={onClose}><ReportLoadingMark /></ReportEditorFrame>
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>;
+  return fallback;
 }

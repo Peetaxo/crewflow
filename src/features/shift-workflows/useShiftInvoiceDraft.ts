@@ -4,7 +4,9 @@ import { downloadShiftInvoiceAttachment, readShiftInvoiceAttachment, validateShi
   type ShiftInvoiceAvailability, type ShiftInvoiceChange, type ShiftInvoiceFields } from './shift-invoice-attachment';
 import { ShiftWorkflowError } from './shift-workflows.contract';
 
-type Draft = { kind: 'remove' } | (ShiftInvoiceFields & { kind: 'replace'; file: File | null; requestId: string });
+type Draft = { kind: 'remove' } | (ShiftInvoiceFields & {
+  kind: 'replace'; file: File | null; requestId: string; vatDocument?: boolean; requiresVatUpload?: boolean;
+});
 type ReadState = { key: string; result: ShiftInvoiceAvailability | null };
 
 export function useShiftInvoiceDraft(scopeKey: string | null, timelogKey: string, roundKey: string) {
@@ -52,8 +54,19 @@ export function useShiftInvoiceDraft(scopeKey: string | null, timelogKey: string
     attachment, result, draft, canChoose, downloadStatus,
     loading: !lookup, loadError: Boolean(lookup && !result),
     startReplacement,
-    editReplacement: (patch: Partial<ShiftInvoiceFields & { file: File | null }>) => {
-      if (draft?.kind === 'replace') setDraft({ ...draft, ...patch, requestId: createStableDraftUuid() });
+    editReplacement: (patch: Partial<ShiftInvoiceFields & { file: File | null; vatDocument: boolean }>) => {
+      if (draft?.kind === 'replace') setDraft({ ...draft, ...patch,
+        requiresVatUpload: 'file' in patch ? false : draft.requiresVatUpload, requestId: createStableDraftUuid() });
+    },
+    fillReplacementFromPdf: (file: File, fields: ShiftInvoiceFields, requiresVatUpload: boolean) => {
+      setDraftState((current) => {
+        if (current?.key !== key || current.value.kind !== 'replace' || current.value.file !== file) return current;
+        const draft = current.value;
+        return { key, value: { ...draft, invoiceNumber: draft.invoiceNumber || fields.invoiceNumber,
+          issueDate: draft.issueDate || fields.issueDate, dueDate: draft.dueDate || fields.dueDate,
+          totalAmount: draft.totalAmount || fields.totalAmount,
+          taxableSupplyDate: draft.taxableSupplyDate ?? fields.taxableSupplyDate, requiresVatUpload } };
+      });
     },
     remove: () => { if (attachment) setDraft({ kind: 'remove' }); },
     reset: () => setDraft(null),
@@ -62,7 +75,12 @@ export function useShiftInvoiceDraft(scopeKey: string | null, timelogKey: string
       if (!draft) return undefined;
       if (draft.kind === 'remove') return draft;
       if (!canChoose) throw new ShiftWorkflowError('invalid', 'Přílohu teď nelze přidat. Zrušte výběr souboru nebo obnovte evidenci.');
-      return validateShiftInvoiceReplacement({ ...draft, customerId: result.customer_id });
+      const { requiresVatUpload, vatDocument, taxableSupplyDate, ...replacement } = draft;
+      if (requiresVatUpload && !vatDocument) {
+        throw new ShiftWorkflowError('invalid', 'Údaje z PDF uvádějí rozdílný základ a částku k úhradě. Zkontrolujte režim DPH.');
+      }
+      return validateShiftInvoiceReplacement({ ...replacement, customerId: result.customer_id,
+        ...(vatDocument && { taxableSupplyDate: taxableSupplyDate ?? '' }) });
     },
     download: async () => {
       const owner = activation.current;

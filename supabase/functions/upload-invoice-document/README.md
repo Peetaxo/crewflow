@@ -14,10 +14,15 @@ POST multipart fields (one value each):
 - `invoiceNumber`: original supplier number, nonempty after trimming.
 - `issueDate`, `dueDate`: real `YYYY-MM-DD` dates; due date must be on/after
   issue date.
+- For an explicitly selected domestic VAT original, also send
+  `taxableSupplyDate` (`YYYY-MM-DD`) and the payable `totalAmount` (decimal CZK).
+  Send both fields together. The VAT registration checks the approved work day
+  and recomputes 21% VAT from the immutable approved base.
 - `file`: PDF with `application/pdf` MIME type, `%PDF-` header, actual size
   1..5242880 bytes.
 
-The amount and destination path come from the server. Success is the existing
+Without VAT fields the server uses the approved amount. The server chooses
+the destination path. Success is the existing
 registration RPC response `{statement,document}`. Use the returned
 `statement.updated_at` for CH review. Do not substitute
 `document.statement_updated_at` (that is the pre-upload source version).
@@ -25,7 +30,8 @@ registration RPC response `{statement,document}`. Use the returned
 The server chooses `billing-statements/{statementId}/documents/{requestId}.pdf`,
 with `upsert:false`. Its Storage custom metadata stores a SHA-256 fingerprint of
 the authenticated caller, raw version normalized without losing microseconds,
-original metadata, actual byte hash/size and server amount. A lost
+original metadata, actual byte hash/size, registered amount and the taxable day
+when supplied. A lost
 upload/registration response can be retried with exactly the same request: the
 immutable object and saved registration are compared before returning the
 original receipt. Saved retries still work after a CH return, acceptance or

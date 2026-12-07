@@ -301,7 +301,13 @@ export function mapTimelogApproval(row: TimelogApprovalRow): TimelogApproval {
 }
 
 export function mapInvoice(row: InvoiceRow): Invoice {
+  const vat = row.vat_snapshot;
+  const tax = vat !== null && typeof vat === 'object' && 'rate' in vat && 'base_amount' in vat && 'vat_amount' in vat
+    && typeof vat.rate === 'number' && typeof vat.base_amount === 'number' && typeof vat.vat_amount === 'number'
+    && [vat.rate, vat.base_amount, vat.vat_amount].every(Number.isFinite)
+    ? { rate: vat.rate, baseAmount: vat.base_amount, vatAmount: vat.vat_amount } : undefined;
   return {
+    ...(tax && { vat: tax }),
     billingKind: row.billing_kind ?? 'self_billing',
     billingStatementId: row.billing_statement_id ?? null,
     billingDocumentId: row.billing_document_id ?? null,

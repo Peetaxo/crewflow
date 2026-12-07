@@ -2,9 +2,9 @@ import {
   assertSameUpload,
   assertUploadAllowed,
   sha256,
-  Statement,
+  type Statement,
   UploadError,
-  UploadInput,
+  type UploadInput,
   validateInvoiceDocument,
   versionKey,
 } from "./request.ts";
@@ -32,6 +32,7 @@ export type Registration = {
   p_issue_date: string;
   p_due_date: string;
   p_total_amount: number;
+  p_taxable_supply_date?: string;
 };
 export interface UploadStore {
   loadOwnedStatement(id: string, userId: string): Promise<Statement>;
@@ -61,6 +62,7 @@ export const saveInvoiceDocument = async (
   }
   const saved = await store.findDocument(input.requestId);
   const hash = await sha256(input.bytes);
+  const vatGross = input.taxableSupplyDate === undefined ? null : Number(input.totalAmount);
   const payload: Registration = {
     p_request_id: input.requestId,
     p_uploader_user_id: userId,
@@ -73,10 +75,12 @@ export const saveInvoiceDocument = async (
     p_invoice_number: input.invoiceNumber,
     p_issue_date: input.issueDate,
     p_due_date: input.dueDate,
-    // A saved receipt retains its original financial version; clients never supply an amount.
-    p_total_amount: saved
+    // The legacy path derives its amount from the saved receipt or approved statement.
+    // The VAT RPC independently verifies the entered gross against the approved base.
+    p_total_amount: vatGross ?? (saved
       ? Number(saved.total_amount)
-      : Number(statement.total_amount),
+      : Number(statement.total_amount)),
+    ...(input.taxableSupplyDate !== undefined && { p_taxable_supply_date: input.taxableSupplyDate }),
   };
   if (saved) {
     assertSameUpload(
@@ -103,6 +107,7 @@ export const saveInvoiceDocument = async (
         saved.due_date,
       ],
     );
+    if (vatGross !== null) assertSameUpload(vatGross, Number(saved.total_amount));
   } else {
     assertUploadAllowed(statement, userId, true, input.expectedUpdatedAt);
   }

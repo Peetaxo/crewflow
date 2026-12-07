@@ -90,12 +90,14 @@ const invoiceHeaderCosts = (invoice: Invoice): ProjectCostBreakdown => ({
   work: invoice.hAmt, travel: invoice.kAmt,
   meals: invoice.mealAmt === undefined ? 0 : invoice.mealAmt,
   receipts: invoice.receiptAmt === undefined ? 0 : invoice.receiptAmt,
-  total: invoice.total,
+  total: invoice.vat?.baseAmount ?? invoice.total,
 });
 
 const getInvoiceShare = (invoice: Invoice, projectId: string, jobs: Set<string>): ProjectCostBreakdown | null => {
   const header = invoiceHeaderCosts(invoice);
   if (invoice.hasKnownAmounts === false || !hasFiniteAmounts(header)) return null;
+  if (invoice.vat && (!Number.isFinite(invoice.vat.vatAmount)
+    || !closeAmount(invoice.total, header.total + invoice.vat.vatAmount))) return null;
   const items = invoice.items;
   if (!items?.length) {
     return jobs.size === 1 && jobs.has(projectId)

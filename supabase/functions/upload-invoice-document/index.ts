@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.103.0";
-import { readInvoicePdfForm, UploadError } from "../_shared/invoice-pdf-upload.ts";
+import { readInvoiceDocumentForm, UploadError } from "./request.ts";
 import { saveInvoiceDocument, type UploadStore } from "./upload.ts";
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -40,7 +40,7 @@ Deno.serve(async (request) => {
     if (auth.error || !auth.data.user) {
       return json({ error: "invoice_billing_unauthorized" }, 401);
     }
-    const { file, field } = await readInvoicePdfForm(request);
+    const input = await readInvoiceDocumentForm(request);
     const service = createClient(url, key, options);
     const bucket = service.storage.from("invoice-pdfs");
     const store: UploadStore = {
@@ -93,7 +93,9 @@ Deno.serve(async (request) => {
       },
       async register(payload) {
         const result = await service.rpc(
-          "register_invoice_billing_document",
+          payload.p_taxable_supply_date === undefined
+            ? "register_invoice_billing_document"
+            : "register_invoice_billing_document_vat",
           payload,
         );
         if (result.error) throw result.error;
@@ -101,20 +103,7 @@ Deno.serve(async (request) => {
       },
     };
     return json(
-      await saveInvoiceDocument(
-        {
-          requestId: field("requestId"),
-          statementId: field("statementId"),
-          expectedUpdatedAt: field("expectedUpdatedAt"),
-          invoiceNumber: field("invoiceNumber"),
-          issueDate: field("issueDate"),
-          dueDate: field("dueDate"),
-          contentType: file.type,
-          bytes: new Uint8Array(await file.arrayBuffer()),
-        },
-        auth.data.user.id,
-        store,
-      ),
+      await saveInvoiceDocument(input, auth.data.user.id, store),
     );
   } catch (error) {
     if (error instanceof UploadError) {

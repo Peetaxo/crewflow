@@ -316,7 +316,7 @@ export type InvoiceSupplierSnapshot = {
   billingZip: string;
   billingCity: string;
   billingCountry: string;
-  vatPayer: false;
+  vatPayer: boolean;
 };
 
 export type InvoiceCustomerSnapshot = {
@@ -344,6 +344,7 @@ export interface InvoiceItem {
 
 /** Faktura */
 export interface Invoice {
+  vat?: { rate: number; baseAmount: number; vatAmount: number };
   billingKind?: 'self_billing' | 'uploaded';
   billingStatementId?: string | null;
   billingDocumentId?: string | null;

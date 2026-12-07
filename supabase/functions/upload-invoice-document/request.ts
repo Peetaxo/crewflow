@@ -1,6 +1,8 @@
 import {
   type InvoicePdfInput,
+  isInvoiceDate,
   isUuid,
+  readInvoicePdfForm,
   UploadError,
   validateInvoicePdf,
 } from "../_shared/invoice-pdf-upload.ts";
@@ -17,7 +19,26 @@ export type UploadInput = InvoicePdfInput & {
   requestId: string;
   statementId: string;
   expectedUpdatedAt: string;
+  taxableSupplyDate?: string;
+  totalAmount?: string;
 };
+export async function readInvoiceDocumentForm(request: Request): Promise<UploadInput> {
+  const { file, field, optionalField } = await readInvoicePdfForm(request);
+  const taxableSupplyDate = optionalField("taxableSupplyDate");
+  const totalAmount = optionalField("totalAmount");
+  return {
+    requestId: field("requestId"),
+    statementId: field("statementId"),
+    expectedUpdatedAt: field("expectedUpdatedAt"),
+    invoiceNumber: field("invoiceNumber"),
+    issueDate: field("issueDate"),
+    dueDate: field("dueDate"),
+    contentType: file.type,
+    bytes: new Uint8Array(await file.arrayBuffer()),
+    ...(taxableSupplyDate !== undefined && { taxableSupplyDate }),
+    ...(totalAmount !== undefined && { totalAmount }),
+  };
+}
 // PostgREST versions are UTC. Keep all six fractional digits; Date would lose microseconds.
 export const versionKey = (value: string): string => {
   const match =
@@ -42,6 +63,12 @@ export const validateInvoiceDocument = (
   }
   const error = validateInvoicePdf(input);
   if (error) return { ok: false, error };
+  const { taxableSupplyDate, totalAmount } = input;
+  if ((taxableSupplyDate !== undefined || totalAmount !== undefined) &&
+    (taxableSupplyDate === undefined || totalAmount === undefined || !isInvoiceDate(taxableSupplyDate) ||
+      taxableSupplyDate > input.issueDate || !/^\d{1,10}(?:\.\d{1,2})?$/.test(totalAmount) || Number(totalAmount) <= 0)) {
+    return { ok: false, error: "invoice_billing_document_metadata_invalid" };
+  }
   return {
     ok: true,
     value: {

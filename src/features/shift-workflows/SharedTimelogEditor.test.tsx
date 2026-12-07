@@ -348,6 +348,19 @@ describe('optional invoice in the crew evidence editor', () => {
     expect(h.write.mock.calls[1][2]).toEqual(invoice);
   });
 
+  it('carries the gross and explicit taxable day when attaching a VAT original', async () => {
+    readInvoice.mockResolvedValue(recipient);
+    const h = setup(data(), 'crew', 'supabase');
+    review();
+    fireEvent.click(await screen.findByRole('button', { name: 'Přiložit vlastní fakturu (PDF)' }));
+    fillInvoice(pdf());
+    fireEvent.click(screen.getByRole('checkbox', { name: /Doklad s .* DPH/ }));
+    fireEvent.change(screen.getByLabelText(/Datum uskutečnění zdanitelného plnění/), { target: { value: '2026-09-28' } });
+    submit();
+    await waitFor(() => expect(h.write).toHaveBeenCalledOnce());
+    expect(h.write.mock.calls[0][2]).toMatchObject({ kind: 'replace', totalAmount: '1200.50', taxableSupplyDate: '2026-09-28' });
+  });
+
   it('shows unavailable attachment support while preserving ordinary report submission', async () => {
     readInvoice.mockRejectedValue(new Error('private backend detail'));
     const h = setup(data(), 'crew', 'supabase');
@@ -394,8 +407,10 @@ describe('optional invoice in the crew evidence editor', () => {
     const h = setup(data(), 'crew', 'supabase');
     review();
     fireEvent.click(await screen.findByRole('button', { name: 'Přiložit vlastní fakturu (PDF)' }));
-    fillInvoice(new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'velka.pdf', { type: 'application/pdf' }));
+    const file = new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'velka.pdf', { type: 'application/pdf' });
+    fireEvent.change(screen.getByLabelText('Originál faktury PDF'), { target: { files: [file] } });
     expect(within(screen.getByRole('region', { name: 'Vlastní faktura' })).getByRole('alert')).toHaveTextContent('do 5 MiB');
+    expect(screen.queryByLabelText('Číslo originální faktury')).not.toBeInTheDocument();
     submit();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Odeslat ke schválení' })).toBeEnabled());
     expect(h.write).not.toHaveBeenCalled();

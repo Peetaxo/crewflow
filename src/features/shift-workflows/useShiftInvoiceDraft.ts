@@ -53,7 +53,7 @@ export function useShiftInvoiceDraft(scopeKey: string | null, timelogKey: string
   return {
     attachment, result, draft, canChoose, downloadStatus,
     loading: !lookup, loadError: Boolean(lookup && !result),
-    startReplacement,
+    startReplacement, restoreDraft: setDraft,
     editReplacement: (patch: Partial<ShiftInvoiceFields & { file: File | null; vatDocument: boolean }>) => {
       if (draft?.kind === 'replace') setDraft({ ...draft, ...patch,
         requiresVatUpload: 'file' in patch ? false : draft.requiresVatUpload, requestId: createStableDraftUuid() });

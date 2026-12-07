@@ -5,6 +5,7 @@ import { Input } from '../../components/ui/input';
 import { billingStatementNotificationId } from '../notifications/contract';
 import { formatBillingHours, formatBillingMoney, type BillingDocument, type BillingJob, type BillingScope, type BillingStatement } from './contract';
 import { makeBillingCommand, type BillingCommand } from './service';
+import { BillingMenuRow } from './BillingMenuRow';
 import { BillingFinancePreview } from './BillingFinancePreview';
 import { BillingUploadForm } from './BillingUploadForm';
 import { BillingSelfIssueForm } from './BillingSelfIssueForm';
@@ -61,13 +62,20 @@ export function BillingStatementCard({ statement: s, documents, jobs, scope, onC
     if (onReportMode) onReportMode(next);
     else setInlineMode(next);
   };
-  const uploadAction = <Button key="upload" disabled={busy} variant={inReport ? 'outline' : 'default'} onClick={() => ownAction('upload')}>Nahrát vlastní PDF</Button>;
-  const selfAction = <Button key="self" disabled={busy} variant="outline" onClick={() => ownAction('self')}>{inReport ? 'Vystavit fakturu za mě' : 'Vystavit mým jménem'}</Button>;
+  const uploadAction = inReport ? <BillingMenuRow kind="upload" disabled={busy} onClick={() => ownAction('upload')}>Nahrát vlastní PDF</BillingMenuRow> : <Button key="upload" disabled={busy} variant="default" onClick={() => ownAction('upload')}>Nahrát vlastní PDF</Button>;
+  const selfAction = inReport ? <BillingMenuRow kind="self" disabled={busy} aria-pressed={preferSelfBilling} onClick={() => ownAction('self')}>Vystavit fakturu za mě</BillingMenuRow> : <Button key="self" disabled={busy} variant="outline" onClick={() => ownAction('self')}>Vystavit mým jménem</Button>;
   const badgeTone = s.status === 'blocked' || s.status === 'document_returned' ? styles.error
     : s.status === 'document_pending' ? styles.warning : s.status === 'issued' ? styles.success : '';
   const review = (decision: 'accept' | 'return') => activeDocument && onCommand(makeBillingCommand({ kind: 'review', statementId: s.id, documentId: activeDocument.id, expectedUpdatedAt: s.updatedAt, decision, note: decision === 'return' ? note.trim() : '' }));
+  const tools = owned && !closed && <div className={styles.actions}>
+    {s.status !== 'document_pending' && !issueJob && <Button disabled={busy} variant="outline" onClick={() => onCommand(makeBillingCommand({ kind: 'refresh', statementId: s.id, expectedUpdatedAt: s.updatedAt }))}>Obnovit údaje a data náhledu</Button>}
+    <Button variant="link" onClick={onBillingSettings}>Nastavení → Fakturace</Button>
+  </div>;
   return <article id={inReport ? undefined : cardId} tabIndex={-1} aria-labelledby={inReport ? undefined : headingId} aria-label={inReport ? 'Fakturace' : undefined} className={inReport ? (reportAction ? styles.section : styles.reportBilling) : `nodu-panel ${styles.card}`}>
-    {!reportAction && <header className={styles.cardHeader}>
+    {inReport && !reportAction && <header className={styles.menuHeading}><h3>Fakturace</h3>
+      <span className={`${styles.badge} ${s.status === 'ready' ? styles.warning : badgeTone}`}>{billingStateLabels[s.status]}{s.supersededByStatementId && ' · Historie, nahrazeno'}</span>
+    </header>}
+    {!inReport && <header className={styles.cardHeader}>
       <div className={styles.identity}>
         <span className={`${styles.badge} ${badgeTone}`}>{billingStateLabels[s.status]}{closed && s.supersededByStatementId ? ' · Historie, nahrazeno' : ''}</span>
         <h3 id={inReport ? undefined : headingId}>{inReport ? 'Fakturace' : eventNames || 'Fakturační podklad'}</h3>
@@ -95,6 +103,9 @@ export function BillingStatementCard({ statement: s, documents, jobs, scope, onC
         {canDownload && <Button disabled={busy} variant="link" onClick={() => onDownload(storagePath)}>Stáhnout původní PDF {invoiceNumber}</Button>}
       </li>;
     })}</ul>}
+    {owned && allowed && !reportAction && <div className={inReport ? styles.menuRows : styles.actions}>
+      {uploadAction}{selfAction}
+    </div>}
     {!reportAction && <details ref={preview} className={styles.disclosure}>
       <summary>{inReport ? 'Úplné fakturační údaje' : 'Přesný finanční náhled'}</summary>
       <div className={styles.preview}>
@@ -109,13 +120,10 @@ export function BillingStatementCard({ statement: s, documents, jobs, scope, onC
           <div><dt>Splatnost</dt><dd>{formatBillingDate(s.previewDueDate)}</dd></div>
           <div><dt>Datum plnění</dt><dd>{s.previewTaxableSupplyDate ? formatBillingDate(s.previewTaxableSupplyDate) : 'Neuvedeno'}</dd></div>
         </dl>
+        {inReport && tools}
       </div>
     </details>}
-    {owned && !closed && !reportAction && <div className={styles.actions}>
-      {allowed && (inReport && preferSelfBilling ? [selfAction, uploadAction] : [uploadAction, selfAction])}
-      {s.status !== 'document_pending' && !issueJob && <Button disabled={busy} variant="outline" onClick={() => onCommand(makeBillingCommand({ kind: 'refresh', statementId: s.id, expectedUpdatedAt: s.updatedAt }))}>Obnovit údaje a data náhledu</Button>}
-      <Button variant="link" onClick={onBillingSettings}>Nastavení → Fakturace</Button>
-    </div>}
+    {!inReport && tools}
     {owned && allowed && mode === 'self' && <BillingSelfIssueForm statement={s} busy={busy} onCommand={onCommand}
       onBillingSettings={onBillingSettings} actionTarget={actionTarget} />}
     {owned && allowed && mode === 'upload' && <BillingUploadForm statement={s} busy={busy} onCommand={onCommand} actionTarget={actionTarget} />}

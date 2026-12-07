@@ -46,3 +46,19 @@
 .crew-evidence-screen:has(.correction-returned) .mr-day-meals { margin-top: -9px; padding-top: 7px; }
 .crew-evidence-screen:has(.correction-returned) .mr-day-meals .mr-section-heading { min-height: 23px; }
 .crew-evidence-screen:has(.correction-returned) .mr-day-meals .mr-allowance { min-height: 21px; }
+
+.crew-review .crew-report-note {
+  padding: 12px;
+  gap: 4px;
+  border-radius: 12px;
+  background: var(--report-soft);
+}
+.crew-review .crew-report-note textarea {
+  min-height: 44px;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  resize: vertical;
+}
+
+.crew-evidence-screen .correction-person .report-person-status { justify-self: start; }

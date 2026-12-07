@@ -15,7 +15,7 @@ export function CrewReportReview({ report, event, rate, disabled, onChange, onEd
   return <section aria-label="Souhrn hodin" className="crew-review report-summary">
     <ReportSummaryTable report={report} event={event} showNote onEditDay={disabled ? undefined : onEditDay} />
     <TimelogTravelSummary report={report} />
-    <ReportCostTotal report={report} event={event} rate={rate} showWorkAmount={false} />
+    <ReportCostTotal report={report} event={event} rate={rate} />
     <label className="crew-report-note">Poznámka k celému výkazu
       <textarea disabled={disabled} value={report.note} onChange={e => onChange({ ...report, note: e.target.value })} />
     </label>

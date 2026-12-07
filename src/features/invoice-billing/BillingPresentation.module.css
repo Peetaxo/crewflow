@@ -696,3 +696,26 @@
     color: var(--nodu-text-soft);
   }
 }
+
+.menu, .menuRows { display: grid; min-width: 0; gap: 8px; }
+.menuHeading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.menuHeading h3 { font-size: 16px; font-weight: 700; }
+.menuHeading small, .menuHint { color: var(--nodu-text-soft); font-size: 13px; }
+.menuRow {
+  display: grid;
+  width: 100%;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 10px 12px;
+  border: 1px solid var(--nodu-border);
+  border-radius: 12px;
+  background: var(--nodu-surface);
+  color: var(--nodu-text);
+  font-size: 14px;
+  font-weight: 650;
+  text-align: left;
+}
+.menuRow:disabled { opacity: .55; }
+.menuRow[aria-pressed='true'] { border-color: var(--nodu-accent); }

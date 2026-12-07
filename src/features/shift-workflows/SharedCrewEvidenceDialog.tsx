@@ -18,6 +18,8 @@ import { getTimelogValidationError } from '../timelogs/services/timelog-validati
 import { serializeShiftReports } from './shift-workflows.batch-commands';
 import { canonicalUuid } from './shift-workflows.contract';
 import { ShiftEvidenceTotal } from './ShiftEvidenceTotal';
+import { BillingMenuRow } from '../invoice-billing/BillingMenuRow';
+import styles from '../invoice-billing/BillingPresentation.module.css';
 import { ShiftInvoiceAttachment } from './ShiftInvoiceAttachment';
 import type { SharedTimelogEditorProps } from './SharedTimelogEditor';
 import { useShiftInvoiceDraft } from './useShiftInvoiceDraft';
@@ -170,18 +172,21 @@ export function SharedCrewEvidenceDialog({ data, session, actorProfileId, actorU
   };
   const sendLabel = drafts.some(item => item.status === 'rejected') ? 'Odeslat znovu ke schválení' : 'Odeslat ke schválení';
   const status = state.busy ? 'Ukládání…' : state.canRetry ? 'Uložení není potvrzené' : state.dirty ? 'Neuložené změny' : undefined;
-  const attachment = invoiceOwner && invoiceKey && <div className="grid gap-3">
-    <ShiftInvoiceAttachment key={invoiceKey + ':' + round?.status} sourceReports={sourceReports} baseAmount={earlyBase}
+  const attachment = invoiceOwner && invoiceKey && <div className={styles.menu}>
+    {canEditInvoice && (invoice.canChoose || invoice.loadError || invoice.attachment || preference.available) && <header className={styles.menuHeading}>
+      <h3>Fakturace <small>· volitelně</small></h3>
+    </header>}
+    <ShiftInvoiceAttachment key={JSON.stringify([invoiceOwner, invoiceKey, round?.status])} sourceReports={sourceReports} baseAmount={earlyBase}
       invoice={invoice} editable={canEditInvoice} waiting={round?.status === 'pending_ch' || round?.status === 'pending_coo'}
       locked={locked} onChange={() => setError('')} />
-    {canEditInvoice && preference.available && !invoice.attachment && !invoice.draft && <section aria-label="Vystavit fakturu za mě" className="space-y-2">
-      <Button type="button" variant="outline" aria-pressed={preference.selected} disabled={locked || preference.busy}
+    {canEditInvoice && preference.available && !invoice.attachment && !invoice.draft && <>
+      <BillingMenuRow kind="self" aria-pressed={preference.selected} disabled={locked || preference.busy}
         onClick={() => { void preference.save(!preference.selected); }}>
         {preference.selected ? 'Vystavení za mě vybráno' : 'Vystavit fakturu za mě'}
-      </Button>
+      </BillingMenuRow>
       {preference.failed && <p role="status">Volbu fakturace se nepodařilo ověřit. Zkuste to znovu nebo ji vyberte po schválení.</p>}
       <p className="text-sm text-[var(--nodu-text-soft)]">Vystavení potvrdíte po schválení hodin.</p>
-    </section>}
+    </>}
   </div>;
   const switchCohort = (next: 'confirmation' | 'drafts') => {
     session.setCohort(next);
@@ -289,7 +294,6 @@ export function SharedCrewEvidenceDialog({ data, session, actorProfileId, actorU
           {summaryReports.length > 1 && <ShiftEvidenceTotal label={round && !confirming && !reviewingFrozenRound && drafts.length ? 'Rozpracováno mimo aktuální kolo' :
             round ? 'Celkem v aktuálním kole' : 'Celkem k odeslání'} data={data} reports={summaryReports} />}
           {((!round && canEdit) || confirming || reviewingFrozenRound) && attachment}
-          {canEdit && editable.length === 1 && <p className="correction-next">Ke schválení odesíláte veškerou svou práci na této akci.</p>}
           {canEdit && editable.length > 1 && <p className="text-sm text-[var(--nodu-text-soft)]">Odesláním uzavřete uvedené výkazy pro všechny směny v tomto kole.</p>}
         </> : <section aria-label={event.name}>
           {report ? <>

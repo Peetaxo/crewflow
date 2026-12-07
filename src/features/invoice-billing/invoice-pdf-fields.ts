@@ -114,7 +114,7 @@ const identityWords = (value: string) => plain(value).toUpperCase().replace(/[^A
   .replace(/\b([0-9]{3})\s+([0-9]{2})\b/g, '$1$2').replace(/\s+/g, ' ').trim();
 const compactIdentity = (value: string) => identityWords(value).replace(/ /g, '');
 
-export function checkInvoicePdfReferences(fields: InvoicePdfFields, buyer: InvoiceBuyer, jobNumbers: string[]) {
+export function checkInvoicePdfReferences(fields: InvoicePdfFields, buyer: InvoiceBuyer, jobNumbers: string[], { lineItemsOnly = false } = {}) {
   const ico = readUnique(fields.buyerLines, /^(?:ico|ic)\b\s*:?\s*(.*)$/i, (value) => {
     const digits = value.replace(/ /g, '');
     return /^\d{8}$/.test(digits) ? digits : null;
@@ -132,7 +132,12 @@ export function checkInvoicePdfReferences(fields: InvoicePdfFields, buyer: Invoi
     || buyerAddress.includes(street) && buyerAddress.includes(postcodeAndCity)));
   const different = Boolean(expectedIco && ico && expectedIco !== ico || expectedDic && dic && expectedDic !== dic);
   const customer = different ? 'different' : hasIdentity && hasName && hasAddress && (!buyer.country || buyer.country === 'CZ') ? 'matched' : 'unknown';
-  const text = fields.lines.join('\n');
+  const itemHeading = /^(?:(?:fakturovane )?polozky(?: faktury)?|popis polozky)\s*:?$/i;
+  const totalsHeading = /^(?:celkem|zaklad|soucet|k uhrade|dph|splatnost|platebni udaje|variabilni symbol)\b/i;
+  const itemStart = lineItemsOnly ? fields.lines.findIndex(line => itemHeading.test(line)) : -1;
+  const itemEnd = itemStart < 0 ? -1 : fields.lines.findIndex((line, index) => index > itemStart && totalsHeading.test(line));
+  const itemLines = itemStart < 0 ? [] : fields.lines.slice(itemStart + 1, itemEnd < 0 ? undefined : itemEnd);
+  const text = (lineItemsOnly ? itemLines : fields.lines).join('\n');
   const foundJobNumbers = [...new Set(jobNumbers)].filter((code) => {
     const escaped = plain(code).replace(/[.*+?^\x24{}()|[\]\\]/g, '\\$&');
     return Boolean(escaped && new RegExp('(?:^|[^\\p{L}\\p{N}])' + escaped + '(?=$|[^\\p{L}\\p{N}])', 'iu').test(text));

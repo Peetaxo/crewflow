@@ -7,10 +7,10 @@ import { formatBillingHours, formatBillingMoney, type BillingDocument, type Bill
 import { makeBillingCommand, type BillingCommand } from './service';
 import { BillingFinancePreview } from './BillingFinancePreview';
 import { BillingUploadForm } from './BillingUploadForm';
+import { BillingSelfIssueForm } from './BillingSelfIssueForm';
 import { BillingDistanceRepair } from './BillingDistanceRepair';
 import styles from './BillingPresentation.module.css';
 import { formatBillingDate, formatBillingDateRange } from './billing-presentation';
-import { calculateDomesticCrewVat, domesticCrewVatProblem, DOMESTIC_CREW_VAT_RATE } from './billing-vat';
 const billingStateLabels = { ready: 'K fakturaci', blocked: 'Podklad vyžaduje doplnění', document_pending: 'Originál čeká na kontrolu CH', document_returned: 'Originál vrácen CH', issued: 'Faktura vytvořena' };
 const reasons: Record<string, string> = {
   source_missing: 'Chybí zdrojové výkazy. Podklad musí ověřit COO.', mixed_supplier: 'Podklad obsahuje různé dodavatele. COO musí ověřit zdrojové výkazy.',
@@ -33,17 +33,16 @@ const preliminaryReasons = new Map([
 export type BillingReportMode = 'none' | 'self' | 'upload';
 
 export function BillingStatementCard({ statement: s, documents, jobs, scope, onCommand, onDownload, onBillingSettings, busy,
-  readOnly = false, actors = [], reportMode, onReportMode, preferSelfBilling = false }: {
+  readOnly = false, actors = [], reportMode, onReportMode, preferSelfBilling = false, actionTarget }: {
   actors?: readonly BillingActor[];
   statement: BillingStatement; documents: BillingDocument[]; jobs: BillingJob[]; scope: BillingScope; onCommand: (command: BillingCommand) => void;
   onDownload: (path: string) => void; onBillingSettings: () => void; busy: boolean; readOnly?: boolean;
-  reportMode?: BillingReportMode; onReportMode?: (next: BillingReportMode) => void; preferSelfBilling?: boolean;
+  reportMode?: BillingReportMode; onReportMode?: (next: BillingReportMode) => void; preferSelfBilling?: boolean; actionTarget?: HTMLElement | null;
 }) {
-  const [inlineMode, setInlineMode] = useState<BillingReportMode>('none'); const [confirmed, setConfirmed] = useState(false); const [note, setNote] = useState('');
+  const [inlineMode, setInlineMode] = useState<BillingReportMode>('none'); const [note, setNote] = useState('');
   const mode = reportMode ?? inlineMode;
   const inReport = reportMode !== undefined;
   const reportAction = inReport && mode !== 'none';
-  const [vatPayer, setVatPayer] = useState<boolean | null>(null);
   const preview = useRef<HTMLDetailsElement>(null);
   const owned = scope.role === 'crew' && scope.profileId === s.contractorId && scope.userId === s.contractorUserId;
   const closed = s.needsSourceVerification || readOnly || Boolean(s.supersededByStatementId) || s.status === 'issued';
@@ -57,21 +56,10 @@ export function BillingStatementCard({ statement: s, documents, jobs, scope, onC
   const jobNumbers = [...new Set(reports.map((report) => report.jobNumber || 'Bez čísla zakázky'))].join(' · ');
   const cardId = billingStatementNotificationId(s.id);
   const headingId = `${cardId}-heading`;
-  const vatProblem = vatPayer ? domesticCrewVatProblem(s) : null;
-  const tax = calculateDomesticCrewVat(s.totalAmount);
   const ownAction = (next: 'self' | 'upload') => {
     if (!inReport && preview.current) preview.current.open = true;
     if (onReportMode) onReportMode(next);
     else setInlineMode(next);
-    setConfirmed(false);
-    setVatPayer(null);
-  };
-  const issue = () => {
-    if (vatPayer === null || !confirmed || vatProblem) return;
-    const exact = { statementId: s.id, expectedUpdatedAt: s.updatedAt };
-    onCommand(makeBillingCommand(vatPayer
-      ? { ...exact, kind: 'confirm-vat', expectedTotalAmount: tax.total, confirmed }
-      : { ...exact, kind: 'confirm', nonVatConfirmed: confirmed }));
   };
   const uploadAction = <Button key="upload" disabled={busy} variant={inReport ? 'outline' : 'default'} onClick={() => ownAction('upload')}>Nahrát vlastní PDF</Button>;
   const selfAction = <Button key="self" disabled={busy} variant="outline" onClick={() => ownAction('self')}>{inReport ? 'Vystavit fakturu za mě' : 'Vystavit mým jménem'}</Button>;
@@ -107,7 +95,7 @@ export function BillingStatementCard({ statement: s, documents, jobs, scope, onC
         {canDownload && <Button disabled={busy} variant="link" onClick={() => onDownload(storagePath)}>Stáhnout původní PDF {invoiceNumber}</Button>}
       </li>;
     })}</ul>}
-    {(!reportAction || mode === 'self') && <details ref={preview} className={styles.disclosure}>
+    {!reportAction && <details ref={preview} className={styles.disclosure}>
       <summary>{inReport ? 'Úplné fakturační údaje' : 'Přesný finanční náhled'}</summary>
       <div className={styles.preview}>
         <p className={styles.muted}>{s.captureKind === 'selection' ? 'Podklad připravil/a' : 'Finální schválení'}: {billingActorName(actors, { userId: s.approvedBy })} · {new Date(s.captureKind === 'selection' ? s.createdAt : s.approvedAt).toLocaleString('cs-CZ')}</p>
@@ -128,28 +116,9 @@ export function BillingStatementCard({ statement: s, documents, jobs, scope, onC
       {s.status !== 'document_pending' && !issueJob && <Button disabled={busy} variant="outline" onClick={() => onCommand(makeBillingCommand({ kind: 'refresh', statementId: s.id, expectedUpdatedAt: s.updatedAt }))}>Obnovit údaje a data náhledu</Button>}
       <Button variant="link" onClick={onBillingSettings}>Nastavení → Fakturace</Button>
     </div>}
-    {owned && allowed && mode === 'self' && <div className={styles.consent}>
-      <p>Fakturu vystaví odběratel vaším jménem prostřednictvím Nodu.</p>
-      <fieldset className={styles.vatChoice} disabled={busy}>
-        <legend>Jste plátce DPH?</legend>
-        <label><input type="radio" name={`vat-${s.id}`} checked={vatPayer === false}
-          onChange={() => { setVatPayer(false); setConfirmed(false); }} />Nejsem plátce DPH</label>
-        <label><input type="radio" name={`vat-${s.id}`} checked={vatPayer === true}
-          onChange={() => { setVatPayer(true); setConfirmed(false); }} />Jsem plátce DPH</label>
-      </fieldset>
-      {reportAction && vatPayer === null && <dl className={styles.vatTotals}>
-        <dt>Schválený základ bez DPH</dt><dd><strong>{formatBillingMoney(s.totalAmount)}</strong></dd>
-      </dl>}
-      {vatProblem && <p role="status">{vatProblem}</p>}
-      {vatPayer !== null && !vatProblem && <dl className={styles.vatTotals}>
-        {vatPayer && <><dt>Základ bez DPH</dt><dd>{formatBillingMoney(tax.base)}</dd>
-          <dt>DPH ({DOMESTIC_CREW_VAT_RATE} %)</dt><dd>{formatBillingMoney(tax.vat)}</dd></>}
-        <dt>Celkem k úhradě</dt><dd><strong>{formatBillingMoney(vatPayer ? tax.total : s.totalAmount)}</strong></dd>
-      </dl>}
-      <label><input type="checkbox" checked={confirmed} disabled={busy || vatPayer === null || Boolean(vatProblem)}
-        onChange={(e) => setConfirmed(e.target.checked)} /><span>Souhlasím, aby odběratel vystavil tuto fakturu mým jménem.</span></label>
-      <Button disabled={busy || vatPayer === null || !confirmed || Boolean(vatProblem)} onClick={issue}>Potvrdit a vystavit fakturu</Button></div>}
-    {owned && allowed && mode === 'upload' && <BillingUploadForm statement={s} busy={busy} onCommand={onCommand} />}
+    {owned && allowed && mode === 'self' && <BillingSelfIssueForm statement={s} busy={busy} onCommand={onCommand}
+      onBillingSettings={onBillingSettings} actionTarget={actionTarget} />}
+    {owned && allowed && mode === 'upload' && <BillingUploadForm statement={s} busy={busy} onCommand={onCommand} actionTarget={actionTarget} />}
     {!closed && scope.role === 'crewhead' && s.status === 'document_pending' && activeDocument && !activeDocument.decision && <div className={styles.review}>
       <Button variant="outline" onClick={() => onDownload(activeDocument.storagePath)}>Otevřít aktivní originál PDF</Button>
       <label className="block">Důvod vrácení originálu<Input value={note} disabled={busy} onChange={(e) => setNote(e.target.value)} /></label>

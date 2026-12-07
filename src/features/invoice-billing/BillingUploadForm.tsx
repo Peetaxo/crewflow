@@ -1,7 +1,9 @@
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Send } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
+import { BillingActionButton } from './BillingActionButton';
+import { BillingActionEvent } from './BillingActionEvent';
 import { billingDate, formatBillingMoney, type BillingStatement } from './contract';
 import { formatBillingDate } from './billing-presentation';
 import { calculateDomesticCrewVat, domesticCrewVatProblem, DOMESTIC_CREW_VAT_RATE } from './billing-vat';
@@ -12,12 +14,17 @@ import {
 } from './invoice-pdf-fields';
 import { makeBillingCommand, type BillingCommand } from './service';
 import { useInvoicePdfRead } from './useInvoicePdfRead';
+import styles from './BillingPresentation.module.css';
 
-export function BillingUploadForm({ statement, busy, onCommand }: {
+export function BillingUploadForm({ statement, busy, onCommand, actionTarget }: {
   statement: BillingStatement;
   busy: boolean;
   onCommand: (command: BillingCommand) => void;
+  actionTarget?: HTMLElement | null;
 }) {
+  const formId = useId();
+  const inReport = actionTarget !== undefined;
+  const [editing, setEditing] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [values, setValues] = useState(emptyInvoicePdfFields);
   const [vatDocument, setVatDocument] = useState(false);
@@ -40,6 +47,7 @@ export function BillingUploadForm({ statement, busy, onCommand }: {
   const net = readFields?.baseAmount ?? null;
   const tax = vatDocument && baseAmount !== null ? calculateDomesticCrewVat(baseAmount) : null;
   const vatProblem = vatDocument ? domesticCrewVatProblem(statement) : null;
+  const expectedGross = vatProblem ? null : tax?.total ?? baseAmount;
   const taxDayValid = billingDate.safeParse(taxableSupplyDate).success && taxableSupplyDate === statement.previewTaxableSupplyDate
     && taxableSupplyDate <= values.issueDate;
   const amountMismatch = vatDocument
@@ -56,7 +64,8 @@ export function BillingUploadForm({ statement, busy, onCommand }: {
     sourceReports: statement.financialSnapshot.reports.map(({ timelogId, eventName, jobNumber }) => ({ id: timelogId, eventName, jobNumber })),
     baseAmount,
   };
-  return <form className="grid gap-4 text-sm" aria-label="Nahrát vlastní PDF" onSubmit={(event) => {
+  const recognized = readFields ? invoicePdfFormValues(readFields) : emptyInvoicePdfFields;
+  return <form id={formId} className={inReport ? styles.actionStep : 'grid gap-4 text-sm'} aria-label="Nahrát vlastní PDF" onSubmit={(event) => {
     event.preventDefault();
     if (!busy && valid && file) onCommand(makeBillingCommand({
       kind: 'upload', statementId: statement.id, expectedUpdatedAt: statement.updatedAt, file,
@@ -64,14 +73,16 @@ export function BillingUploadForm({ statement, busy, onCommand }: {
       ...(vatDocument && { vat: { taxableSupplyDate, totalAmount: amount } }),
     }));
   }}>
-    <InvoicePdfBasis {...reference} selected={Boolean(file)} />
-    {!file && <div className="space-y-1 rounded-2xl bg-[color:color-mix(in_srgb,var(--nodu-text-soft)_8%,var(--nodu-surface))] p-4">
+    {inReport && <BillingActionEvent statement={statement} />}
+    {(!inReport || !file) && <InvoicePdfBasis {...reference} selected={Boolean(file)} report={inReport} />}
+    {!file && <div className={styles.actionPanel}>
       <h4 className="text-base font-semibold">Originál faktury</h4>
       <p className="text-[color:var(--nodu-text-soft)]">Vyberte PDF do 5 MiB. Nodu zkusí načíst údaje ze souboru.</p>
       {statement.status === 'document_returned' && <p className="text-[color:var(--nodu-text-soft)]">Původní verze zůstane v historii.</p>}
     </div>}
-    <InvoicePdfFilePicker file={file} busy={busy} onChange={(next) => {
+    <InvoicePdfFilePicker file={file} busy={busy} actionTarget={actionTarget} onChange={(next) => {
       edited.current.clear();
+      setEditing(false);
       setValues(emptyInvoicePdfFields);
       setVatDocument(false);
       setTaxableSupplyDate('');
@@ -81,11 +92,17 @@ export function BillingUploadForm({ statement, busy, onCommand }: {
     {validFile && <>
       {read.status === 'reading' && <p role="status">Načítáme údaje z PDF…</p>}
       {read.status === 'manual' && <p role="status">Údaje se nepodařilo načíst. Vyplňte údaje podle originálu.</p>}
-      {read.status !== 'reading' && <InvoicePdfCheck {...reference} fields={readFields} />}
-      <InvoicePdfEditableFields values={values} busy={busy} reading={read.status === 'reading'} onChange={(field, value) => {
-        edited.current.add(field);
-        setValues(current => ({ ...current, [field]: value }));
-      }} />
+      {read.status !== 'reading' && <InvoicePdfCheck {...reference} fields={readFields}
+        expectedGross={inReport ? expectedGross : undefined} />}
+      {(!inReport || read.status !== 'reading') && <InvoicePdfEditableFields values={values} busy={busy} reading={read.status === 'reading'}
+        recognized={inReport ? recognized : undefined} editing={editing} onChange={(field, value) => {
+          edited.current.add(field);
+          setValues(current => ({ ...current, [field]: value }));
+        }} />}
+      {inReport && Object.values(recognized).some(Boolean) && <Button type="button" className={styles.editReadFields} variant="link"
+        aria-expanded={editing} disabled={busy} onClick={() => setEditing(current => !current)}>
+        {editing ? 'Zobrazit přehled údajů' : 'Upravit načtené údaje'}
+      </Button>}
       {values.issueDate && values.dueDate && !datesValid && <p role="alert">Splatnost musí být nejdříve v den vystavení.</p>}
       <div className="space-y-2 border-t border-[color:var(--nodu-border)] pt-3">
         <label className="flex min-h-10 items-center gap-2 font-semibold">
@@ -113,9 +130,10 @@ export function BillingUploadForm({ statement, busy, onCommand }: {
         {vatDocument ? 'Základ bez DPH nebo celková částka neodpovídá podkladu. Zkontrolujte originál.' :
           'Nahrání do tohoto podkladu nyní vyžaduje shodnou celkovou částku a částku podle podkladu. Pokud jde o fakturu s DPH, označte doklad s DPH.'}
       </p>}
-      <Button type="submit" className="min-h-11 w-full !text-[color:var(--nodu-text)] disabled:!bg-[color:color-mix(in_srgb,var(--nodu-text-soft)_12%,var(--nodu-surface))] disabled:!text-[color:var(--nodu-text-soft)] disabled:opacity-100 disabled:shadow-none" disabled={busy || !valid}>
-        <Send aria-hidden="true" /> Odeslat PDF ke kontrole
-      </Button>
     </>}
+    {inReport && file && <InvoicePdfBasis {...reference} selected report />}
+    {file && (inReport || validFile) && <BillingActionButton target={actionTarget} type="submit" form={formId} disabled={busy || !valid}>
+      <Send aria-hidden="true" /> Odeslat PDF ke kontrole
+    </BillingActionButton>}
   </form>;
 }

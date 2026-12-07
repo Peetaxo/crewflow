@@ -1,5 +1,11 @@
 import { billingDate, billingVersion } from './contract';
 
+const actionMoney = new Intl.NumberFormat('cs-CZ', {
+  style: 'currency', currency: 'CZK', minimumFractionDigits: 0, maximumFractionDigits: 0,
+});
+const actionMoneyWithCents = new Intl.NumberFormat('cs-CZ', { style: 'currency', currency: 'CZK' });
+export const formatBillingActionMoney = (value: number) => (Number.isInteger(value) ? actionMoney : actionMoneyWithCents).format(value);
+
 function dateParts(value: string | null | undefined): [number, number, number] | null {
   const parsed = billingDate.safeParse(value);
   if (!parsed.success) return null;

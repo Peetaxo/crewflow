@@ -1,9 +1,12 @@
 import React from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { parseBillingSnapshot, type BillingSnapshot } from './contract';
 import { billingSnapshotFixture, id } from './test-fixtures';
 import InvoiceBillingView from './InvoiceBillingView';
+import { readInvoicePdfFields } from './invoice-pdf-fields';
+const readPdf = vi.hoisted(() => vi.fn());
+vi.mock('./read-invoice-pdf', () => ({ readInvoicePdf: readPdf }));
 const io = vi.hoisted(() => ({ key: 'A', active: true, invoice: { id: 'invoice-1', billingStatementId: 'statement-1', billingKind: 'uploaded', supplierSnapshot: { name: 'Zmrazený dodavatel' }, customerSnapshot: { name: 'Zmrazený klient' }, job: 'JOB1', total: 100.25, hours: 1, hAmt: 100.25, kAmt: 0, mealAmt: 0, km: 0, status: 'sent', paidAt: null as string | null, pdfPath: 'original.pdf' }, role: 'crew', paid: vi.fn(), refetch: vi.fn(), success: vi.fn(), error: vi.fn(), url: vi.fn(), open: vi.fn(), snapshot: null as BillingSnapshot | null }));
 const mobile = vi.hoisted(() => ({ enabled: false }));
 vi.mock('../../hooks/use-mobile', () => ({ useIsMobile: () => mobile.enabled }));
@@ -48,11 +51,51 @@ it('opens the approved summary from the compact Crew list and keeps doklady out 
   fireEvent.click(screen.getByRole('button', { name: 'Vystavit fakturu za mě' }));
   expect(screen.getByRole('dialog', { name: 'Vystavit fakturu za mě' })).toBeVisible();
   expect(screen.getByRole('radio', { name: 'Jsem plátce DPH' })).toBeVisible();
-  expect(screen.getByText('Schválený základ bez DPH')).toBeVisible();
+  expect(screen.getByText('Schválená částka výkazu')).toBeVisible();
+  const issue = within(screen.getByRole('contentinfo')).getByRole('button', { name: 'Potvrdit a vystavit fakturu' });
+  expect(issue).toBeDisabled();
+  fireEvent.click(screen.getByRole('radio', { name: 'Nejsem plátce DPH' }));
+  expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+  expect(screen.getByText('Celkem k fakturaci')).toBeVisible();
+  fireEvent.click(screen.getByText('Úplné fakturační údaje'));
+  expect(screen.getByText(/Účet 123\/0100/)).toBeVisible();
+  expect(screen.getByText('JOB001 · Festival')).toBeVisible();
+  fireEvent.click(screen.getByRole('checkbox', { name: /Souhlasím/ }));
+  expect(issue).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Změnit režim DPH' }));
+  expect(issue).toBeDisabled();
+  expect(screen.getByRole('radio', { name: 'Nejsem plátce DPH' })).toHaveFocus();
   fireEvent.click(screen.getByRole('button', { name: 'Zpět na souhrn výkazu' }));
   fireEvent.click(screen.getByRole('button', { name: 'Zavřít výkaz' }));
   fireEvent.click(screen.getByRole('button', { name: 'Doklady' }));
   expect(screen.getAllByText('K úhradě')[0]).toBeVisible();
+});
+
+it('shows only missing PDF fields in the Crew review and submits through the screen footer', async () => {
+  readPdf.mockResolvedValue(readInvoicePdfFields([
+    'Faktura č. TEST-123', 'Vystaveno: 29. 7. 2026', 'Odběratel', 'Koncový klient', 'Jiná 2', '602 00 Brno', 'IČO: 87654321',
+    'Položky', 'JOB001 Práce na akci', 'Celkem k úhradě: 2 333,33 Kč',
+  ]));
+  render(<InvoiceBillingView scope="mine" />);
+  fireEvent.click(screen.getByRole('button', { name: /Festival.*K fakturaci/i }));
+  fireEvent.click(screen.getByRole('button', { name: 'Nahrát vlastní PDF' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Nahrát vlastní PDF' }));
+  expect(dialog.getByText('JOB001')).toBeVisible();
+  expect(dialog.getByText('JOB001 · Festival · Práce na akci')).toBeVisible();
+  expect(within(dialog.getByRole('contentinfo')).getByRole('button', { name: 'Vybrat PDF' })).toBeEnabled();
+  fireEvent.change(dialog.getByLabelText('Originál faktury PDF'), {
+    target: { files: [new File(['%PDF-1.7'], 'faktura.pdf', { type: 'application/pdf' })] },
+  });
+  expect(await dialog.findByText('TEST-123')).toBeVisible();
+  expect(dialog.getByText('Údaje odpovídají podkladu')).toBeVisible();
+  expect(dialog.queryByLabelText('Číslo faktury')).not.toBeInTheDocument();
+  const button = within(dialog.getByRole('contentinfo')).getByRole('button', { name: 'Odeslat PDF ke kontrole' });
+  expect(button).toBeDisabled();
+  fireEvent.change(dialog.getByLabelText('Splatnost'), { target: { value: '2026-08-12' } });
+  expect(button).toBeEnabled();
+  expect(button).toHaveAttribute('form', dialog.getByRole('form').id);
+  fireEvent.click(dialog.getByRole('button', { name: 'Upravit načtené údaje' }));
+  expect(dialog.getByLabelText('Číslo faktury')).toHaveValue('TEST-123');
 });
 
 it('shows the recorded payment date in Prague from a timestamp and leaves the document keyboard-focusable', () => {

@@ -55,4 +55,11 @@ describe('own invoice PDF fields', () => {
     const pdf = readInvoicePdfFields([...pdfLines, '', 'Odběratel', 'Jiný odběratel', 'IČO 12345678']);
     expect(checkInvoicePdfReferences(pdf, buyer, []).customer).toBe('unknown');
   });
+
+  it('only confirms a code in the items when its location can be identified', () => {
+    const onlyInReference = readInvoicePdfFields(pdfLines.map(line => line.startsWith('JTI001') ? 'Práce na akci' : line)
+      .concat('Reference platby: JTI001'));
+    expect(checkInvoicePdfReferences(onlyInReference, buyer, ['JTI001'], { lineItemsOnly: true }).foundJobNumbers).toEqual([]);
+    expect(checkInvoicePdfReferences(readInvoicePdfFields(pdfLines), buyer, ['JTI001'], { lineItemsOnly: true }).foundJobNumbers).toEqual(['JTI001']);
+  });
 });

@@ -59,16 +59,179 @@
   border-color: rgb(var(--nodu-accent-rgb) / 0.4);
 }
 
-.vatTotals {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0.35rem 0.75rem;
+:global(.report-screen)[data-billing-action] :global(.report-body) {
+  max-width: 34rem;
+  padding-top: 20px;
 }
 
-.vatTotals dd {
+:global(.report-screen)[data-billing-action] :global(.report-actions) {
+  padding-top: 8px;
+  padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+  border-top: 0;
+}
+
+.actionFooter {
+  width: 100%;
+  max-width: 32rem;
+  margin-inline: auto;
+}
+
+.actionFooter:not(:empty) {
+  padding: 6px;
+  border: 1px solid var(--nodu-border);
+  border-radius: 17px;
+}
+
+.primaryAction {
+  width: 100%;
+  min-height: 44px;
+  height: auto;
+  white-space: normal;
+  background: var(--nodu-accent);
+  color: #2f261f;
+  font-weight: 700;
+}
+
+.actionFooter .primaryAction { box-shadow: none; }
+
+.primaryAction:disabled, .actionFooter .primaryAction:disabled {
+  background: color-mix(in srgb, var(--nodu-text-soft) 13%, var(--nodu-paper));
+  color: var(--nodu-text-soft);
+  opacity: 1;
+  box-shadow: none;
+}
+
+.actionStep, .actionGroup, .actionPanel, .actionFacts, .reviewFields {
+  display: grid;
+  min-width: 0;
+}
+
+.actionStep {
+  gap: 16px;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.actionStep > *, .actionEvent h3, .actionEventCompact h3, .actionPanel dd, .reviewFieldValue strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.actionGroup, .actionFacts, .reviewFields { gap: 8px; }
+
+.actionEvent, .actionEventCompact { display: grid; gap: 4px; }
+
+.actionEvent h3 {
+  font-size: clamp(24px, 7vw, 29px);
+  font-weight: 750;
+  line-height: 1.16;
+  letter-spacing: -0.035em;
+}
+
+.actionEventCompact h3 { font-size: 17px; font-weight: 700; }
+.actionEventCompact { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px 8px; }
+
+.actionEventCode {
+  color: var(--nodu-warning-text);
+  font-size: 12px;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+}
+
+.actionMuted, .vatChoiceSummary, .actionFacts small {
+  color: var(--nodu-text-soft);
+  font-size: 0.875rem;
+}
+
+.actionPanel {
+  gap: 10px;
+  padding: 12px;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--nodu-text) 5%, var(--nodu-paper));
+}
+
+.actionPanel section + section, .actionPanel section + dl {
+  padding-top: 10px;
+  border-top: 1px solid var(--nodu-border);
+}
+
+.actionPanel section p { margin-top: 4px; }
+.actionDisclosure .actionPanel { font-size: 0.875rem; line-height: 1.4; }
+.actionDisclosure .actionFacts { gap: 6px; }
+.actionGroup h4, .actionPanel h4, .reviewFields legend { font-weight: 700; }
+
+.actionFacts > div, .reviewFieldValue, .vatChoiceSummary {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.actionFacts dd, .reviewFieldValue strong {
+  flex: 0 1 auto;
+  margin-inline-start: auto;
   text-align: right;
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
+
+.actionFacts dd span { display: block; }
+.actionFacts small { font-weight: 400; }
+.actionTotal { align-items: center; font-weight: 700; }
+.actionTotal:not(:first-child) { padding-top: 7px; border-top: 1px solid var(--nodu-border); }
+.actionTotal dd { font-size: clamp(21px, 6vw, 27px); font-weight: 750; line-height: 1.15; letter-spacing: -0.035em; }
+
+.actionMatch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--nodu-success-text);
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.actionDisclosure summary {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.actionDisclosure summary::-webkit-details-marker { display: none; }
+.actionDisclosure[open] summary svg { transform: rotate(90deg); }
+.actionDisclosure[open] > .actionPanel { margin-top: 4px; }
+
+.actionStep .vatChoice label, .issueConsent {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+}
+
+.issueConsent {
+  align-items: flex-start;
+  min-height: 44px;
+  padding-top: 4px;
+}
+
+.actionStep input:is([type='radio'], [type='checkbox']) {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: var(--nodu-accent);
+}
+
+.actionStep .issueConsent input[type='checkbox'] { margin-top: 3px; }
+.reviewFields input, .actionStep input[type='date'] { min-height: 44px; min-width: 0; font-size: 16px; }
+.actionStep .editReadFields { justify-self: start; min-height: 44px; padding-inline: 0; }
+.actionStep .editReadFields { color: var(--nodu-warning-text); }
+.vatChoiceSummary { align-items: center; margin-block: -10px -8px; }
+.vatChoiceSummary button { min-height: 44px; color: var(--nodu-warning-text); }
 
 .crewTabs {
   display: grid;

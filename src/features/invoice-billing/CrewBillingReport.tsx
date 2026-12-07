@@ -17,6 +17,7 @@ import { formatBillingMoney, type BillingStatement } from './contract';
 import { useSelfBillingPreference } from './useSelfBillingPreference';
 import { useBillingActors } from './useBillingActors';
 import type { BillingController } from './useBilling';
+import styles from './BillingPresentation.module.css';
 
 type Props = { statement: BillingStatement; billing: BillingController; onClose: () => void };
 
@@ -24,6 +25,7 @@ export function CrewBillingReport({ statement, billing, onClose }: Props) {
   const { openNotificationTarget, setCurrentTab, setSettingsSection } = useAppContext();
   const { data: actors = [] } = useBillingActors();
   const [mode, setMode] = useState<BillingReportMode>('none');
+  const [actionTarget, setActionTarget] = useState<HTMLDivElement | null>(null);
   const selectedMode = statement.status === 'ready' || statement.status === 'document_returned' ? mode : 'none';
   const title = { none: 'Souhrn výkazu', self: 'Vystavit fakturu za mě', upload: 'Nahrát vlastní PDF' }[selectedMode];
   const back = () => { if (selectedMode === 'none') onClose(); else setMode('none'); };
@@ -57,12 +59,11 @@ export function CrewBillingReport({ statement, billing, onClose }: Props) {
   return <Dialog.Root open onOpenChange={open => { if (!open && !billing.saving) back(); }}>
     <Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-[90] bg-black/40" />
-      <Dialog.Content data-approval-report className="report-screen crew-evidence-screen" ref={swipe} aria-describedby={undefined}>
+      <Dialog.Content data-approval-report data-billing-action={selectedMode !== 'none' || undefined}
+        className="report-screen crew-evidence-screen" ref={swipe} aria-describedby={undefined}>
         <ReportEditorFrame title={title} role="crew" busy={billing.saving} onBack={back}
-          backLabel={selectedMode === 'none' ? 'Zavřít výkaz' : 'Zpět na souhrn výkazu'}>
-          {selectedMode !== 'none' && <header className="correction-person">
-            <h3>{[...new Set(reports.map(report => report.eventName))].join(' · ')}</h3>
-          </header>}
+          backLabel={selectedMode === 'none' ? 'Zavřít výkaz' : 'Zpět na souhrn výkazu'}
+          actions={selectedMode !== 'none' && <div ref={setActionTarget} className={styles.actionFooter} />}>
           {selectedMode === 'none' && reports.map(report => <section key={report.timelogId} className="report-summary">
             <header className="correction-person">
               {report.jobNumber && report.jobNumber !== report.eventName && <p className="correction-event">{report.jobNumber}</p>}
@@ -103,7 +104,8 @@ export function CrewBillingReport({ statement, billing, onClose }: Props) {
             documents={billing.query.data?.documents ?? []} jobs={billing.query.data?.jobs ?? []} actors={actors}
             onCommand={command => { void billing.execute(command).catch(() => {}); }} onDownload={download}
             onBillingSettings={settings} busy={billing.saving || billing.canRetry || Boolean(billing.query.error)}
-            reportMode={selectedMode} onReportMode={setMode} preferSelfBilling={preference.selected} readOnly={statement.status === 'issued'} />
+            reportMode={selectedMode} onReportMode={setMode}
+            actionTarget={selectedMode === 'none' ? undefined : actionTarget} preferSelfBilling={preference.selected} readOnly={statement.status === 'issued'} />
           {documentId && openNotificationTarget && <Button variant="outline" onClick={() => {
             onClose();
             openNotificationTarget({ tab: 'my-invoices', invoiceId: documentId });

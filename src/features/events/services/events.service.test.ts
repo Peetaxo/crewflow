@@ -4349,6 +4349,20 @@ describe('events.service v2 form boundary', () => {
     expect(service.createEmptyEvent().dayTypes).toBeUndefined();
   });
 
+  it('defaults new events and copies to the creating COO independently of their contacts and coordinators', async () => {
+    const { service } = await setupLocalService();
+    const source = validV2Event({ contactProfileId: 'contact', coordinatorProfileId: 'coordinator',
+      contactApprovesHours: false, timelogApproverProfileId: 'original-approver', allowApproverTimelogEdits: true });
+    const draft = service.createEmptyEvent('franta');
+    expect(draft).toMatchObject({ contactApprovesHours: false, timelogApproverProfileId: 'franta' });
+    expect(draft.contactProfileId).toBeUndefined();
+    expect(draft.coordinatorProfileId).toBeUndefined();
+    expect(service.createEventCopy(source, 'franta')).toMatchObject({ contactProfileId: 'contact', coordinatorProfileId: 'coordinator',
+      contactApprovesHours: false, timelogApproverProfileId: 'franta', allowApproverTimelogEdits: false });
+    expect(service.createEventCopy(source)).toMatchObject({ timelogApproverProfileId: 'original-approver' });
+    expect(source).toMatchObject({ timelogApproverProfileId: 'original-approver', allowApproverTimelogEdits: true });
+  });
+
   it('shifts copied free days by the same calendar offset as day types and schedules', async () => {
     const source = validV2Event({
       id: 4,

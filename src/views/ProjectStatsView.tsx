@@ -3,6 +3,7 @@ import { ArrowLeft, Building2, CalendarDays, PencilLine, Wallet } from 'lucide-r
 import { motion } from 'framer-motion';
 import { useAppContext } from '../context/useAppContext';
 import { useAuth } from '../app/providers/useAuth';
+import { getEventCreatorApproverId } from '../features/events/services/event-form-state';
 import type { Event } from '../types';
 import { Button } from '../components/ui/button';
 import EventEditModal from '../components/modals/EventEditModal';
@@ -21,7 +22,7 @@ import '../features/projects/components/project-detail.css';
 
 const sectionClass = 'project-overview-section';
 
-const ProjectDetail = () => {
+const ProjectDetail = ({ creatorApproverId }: { creatorApproverId: string | null }) => {
   const { selectedProjectIdForStats, setSelectedProjectIdForStats, selectedEventId, setSelectedEventId, setEditingProject, role } = useAppContext();
   const dependencies = useProjectDependencies();
   const eventsQuery = useEventsQuery();
@@ -70,7 +71,7 @@ const ProjectDetail = () => {
           {costsQuery ? <ProjectQueryMessage query={costsQuery} loadingLabel="Načítání nákladů" /> : <ProjectCosts workPhases={summary.workPhases} costs={summary.costs} stages={summary.stages} hasMissingRates={summary.hasMissingRates} hasUnknownInvoiceAllocation={summary.hasUnknownInvoiceAllocation} />}
         </section>
 
-        <ProjectEventsSection events={summary.events} query={eventsQuery} canManage={canManage} onOpen={setSelectedEventId} onCreate={() => setEditingEvent({ ...createEmptyEvent(), job: project.id, client: project.client, projectId: project.supabaseId ?? null })} />
+        <ProjectEventsSection events={summary.events} query={eventsQuery} canManage={canManage} onOpen={setSelectedEventId} onCreate={() => setEditingEvent({ ...createEmptyEvent(creatorApproverId), job: project.id, client: project.client, projectId: project.supabaseId ?? null })} />
 
         <ProjectDocuments invoices={summary.invoices} receipts={summary.receipts} events={summary.events} contractors={dependencies.contractors} invoicesQuery={invoicesQuery} receiptsQuery={receiptsQuery} />
       </div>
@@ -81,8 +82,9 @@ const ProjectDetail = () => {
 
 const ProjectStatsView = () => {
   const { selectedProjectIdForStats, selectedEventId, role } = useAppContext();
-  const { currentUserId, currentProfileId, role: authRole, isRoleSwitching } = useAuth();
+  const auth = useAuth();
+  const { currentUserId, currentProfileId, role: authRole, isRoleSwitching } = auth;
   // Scope changes unmount dialogs and invalidate pending document requests immediately.
-  return <ProjectDetail key={JSON.stringify([selectedProjectIdForStats, selectedEventId, currentUserId, currentProfileId, authRole, role, isRoleSwitching])} />;
+  return <ProjectDetail creatorApproverId={getEventCreatorApproverId(role, auth)} key={JSON.stringify([selectedProjectIdForStats, selectedEventId, currentUserId, currentProfileId, authRole, role, isRoleSwitching])} />;
 };
 export default ProjectStatsView;

@@ -1572,7 +1572,11 @@ export const getEventContactOptions = async (): Promise<EventContactOption[]> =>
   }] : []);
 };
 
-export const createEmptyEvent = (): Event => {
+const creatorApprovalDefaults = (creatorApproverId?: string | null) => creatorApproverId
+  ? { contactApprovesHours: false, timelogApproverProfileId: creatorApproverId }
+  : {};
+
+export const createEmptyEvent = (creatorApproverId?: string | null): Event => {
   const { events } = getLocalAppState();
 
   return {
@@ -1593,12 +1597,13 @@ export const createEmptyEvent = (): Event => {
     showDayTypes: false,
     freeDays: [],
     contactApprovesHours: true,
+    ...creatorApprovalDefaults(creatorApproverId),
     allowApproverTimelogEdits: false,
     allowCrewTimeProposal: false,
   };
 };
 
-export const createEventCopy = (event: Event): Event => {
+export const createEventCopy = (event: Event, creatorApproverId?: string | null): Event => {
   const { events } = getLocalAppState();
   const newStartDate = event.endDate ? addDaysToDateKey(event.endDate, 1) : event.startDate;
   const eventDurationDays = event.startDate && event.endDate
@@ -1611,6 +1616,7 @@ export const createEventCopy = (event: Event): Event => {
 
   return {
     ...event,
+    ...creatorApprovalDefaults(creatorApproverId),
     allowApproverTimelogEdits: false,
     id: Math.max(0, ...events.map((item) => item.id)) + 1,
     supabaseId: appDataSource === 'supabase' ? createStableDraftUuid() : undefined,

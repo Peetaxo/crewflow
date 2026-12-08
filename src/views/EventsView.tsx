@@ -20,6 +20,7 @@ import {
 import { cs } from 'date-fns/locale';
 import { useAppContext } from '../context/useAppContext';
 import { useAuth } from '../app/providers/useAuth';
+import { getEventCreatorApproverId } from '../features/events/services/event-form-state';
 import { useIsMobile } from '../hooks/use-mobile';
 import { Event } from '../types';
 import type { SelectedEventId } from '../context/app-context';
@@ -243,7 +244,9 @@ const EventsOverview = ({ selection = null }: { selection?: MobileWorkflowSelect
     eventListDate,
     setEventListDate,
   } = useAppContext();
-  const { currentProfileId } = useAuth();
+  const auth = useAuth();
+  const { currentProfileId } = auth;
+  const creatorApproverId = getEventCreatorApproverId(role, auth);
   const isMobile = useIsMobile();
   const eventsQuery = useEventsQuery();
   const readDetail = useEventListDetails();
@@ -770,7 +773,7 @@ const EventsOverview = ({ selection = null }: { selection?: MobileWorkflowSelect
           {!isMobile && !selectedEventId && createAction}
           {canManageEvents && !selectionActive && (
             <Button
-              onClick={() => setEditingEvent(createEmptyEvent())}
+              onClick={() => setEditingEvent(createEmptyEvent(creatorApproverId))}
               size="sm"
               className="hidden text-xs md:inline-flex"
             >
@@ -785,7 +788,7 @@ const EventsOverview = ({ selection = null }: { selection?: MobileWorkflowSelect
         <Button
           aria-label="Nova akce"
           title="Nova akce"
-          onClick={() => setEditingEvent(createEmptyEvent())}
+          onClick={() => setEditingEvent(createEmptyEvent(creatorApproverId))}
           size="icon"
           className="nodu-event-mobile-create-fab h-10 w-10 rounded-full text-2xl font-semibold shadow-[0_14px_32px_rgba(255,128,13,0.24)] md:hidden"
         >
@@ -838,7 +841,7 @@ const EventsOverview = ({ selection = null }: { selection?: MobileWorkflowSelect
                     selection={selectionActive && selection ? { checked, disabled: selection.draft.locked || (!checked && Boolean(reason)), reason, onToggle: () => selection.toggle(workflowEventId) } : undefined}
                     onOpen={(event) => openEventDetail(event, occurrence.date)}
                     onDelete={(event) => setDeleteConfirm({ type: 'event', id: event.supabaseId ?? event.id, name: event.name })}
-                    onCopy={(event) => setEditingEvent(createEventCopy(event))}
+                    onCopy={(event) => setEditingEvent(createEventCopy(event, creatorApproverId))}
                     onProfile={(profileId) => { setSelectedContractorProfileId(profileId); setCurrentTab('crew'); }}
                     getApplicationDraftTimes={getApplicationDraftTimes}
                     updateApplicationDraftTime={updateApplicationDraftTime}

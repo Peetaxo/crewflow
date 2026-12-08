@@ -33,6 +33,7 @@ vi.mock('maplibre-gl', () => ({
 vi.mock('../../lib/app-config', () => ({ appDataSource: 'local' }));
 vi.mock('../../lib/supabase', () => ({ isSupabaseConfigured: false, supabase: null }));
 import EventEditModal from './EventEditModal';
+import { createEmptyEvent } from '../../features/events/services/events.service';
 
 const Host = ({ initial = fixture, onClose = vi.fn(), mode, role }: { initial?: Event; onClose?: () => void; mode?: 'create' | 'edit'; role?: 'crewhead' | 'coo' }) => {
   const [draft, setDraft] = useState<Event | null>(initial);
@@ -86,6 +87,23 @@ describe('Event form', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Vytvořit akci' }));
     await waitFor(() => expect(saveEvent).toHaveBeenCalledOnce());
     expect(saveEvent).toHaveBeenCalledWith(expect.objectContaining({ name: 'Fórum', needed: 4, mealAllowanceEnabled: true, meetingLocation: 'U haly', description: 'První řádek\nDruhý řádek', allowApproverTimelogEdits: true, contactProfileId: 'coo', phaseSchedules: { pripravy: [expect.objectContaining({ dates: ['2026-09-24'] })] } }));
+  });
+
+  it.each([false, true])('shows the creating COO as approver independently of the contact and saves an explicit override (%s)', async override => {
+    getEventContactOptions.mockResolvedValue([...options, { profileId: 'franta', name: 'František COO', phone: '', canApproveHours: true }]);
+    render(<Host mode="create" role="coo" initial={{ ...createEmptyEvent('franta'), ...fixture, contactPerson: '' }} />);
+    for (const step of ['plán směn', 'místo a pokyny', 'kontakty']) {
+      fireEvent.click(screen.getByRole('button', { name: 'Pokračovat na ' + step }));
+    }
+    const picker = screen.getByLabelText('Schvalovatel hodin');
+    await within(picker).findByRole('option', { name: 'František COO' });
+    expect(picker).toHaveValue('franta');
+    fireEvent.change(screen.getByLabelText('Vybrat kontakt'), { target: { value: 'offline' } });
+    expect(picker).toHaveValue('franta');
+    if (override) fireEvent.change(picker, { target: { value: 'coo' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Vytvořit akci' }));
+    await waitFor(() => expect(saveEvent).toHaveBeenCalledWith(expect.objectContaining({ contactProfileId: 'offline',
+      contactApprovesHours: false, timelogApproverProfileId: override ? 'coo' : 'franta' })));
   });
 
   it('clears a CH grant when the designated approver changes and allows revocation of a stored grant', async () => {

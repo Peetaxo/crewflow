@@ -1,5 +1,6 @@
 import { addDays, format, isValid, parseISO } from 'date-fns';
-import type { Event, TimelogType } from '../../../types';
+import type { AuthContextType } from '../../../app/providers/auth-context';
+import type { Event, Role, TimelogType } from '../../../types';
 import { parseTimeToMinutes } from '../../../utils';
 
 export interface EventFormPhase {
@@ -181,3 +182,10 @@ export const validateEventForm = (event: Event, plan: EventFormPlan): void => {
 export const getFormApproverId = (event: Event) => (event.contactApprovesHours ?? true)
   ? event.contactProfileId ?? null
   : event.timelogApproverProfileId ?? null;
+
+export function getEventCreatorApproverId(viewRole: Role, auth: Pick<AuthContextType,
+  'role' | 'isAuthRequired' | 'isAuthenticated' | 'isDevSession' | 'isLoading' | 'isRoleSwitching' | 'currentUserId' | 'currentProfileId'>) {
+  if (viewRole !== 'coo' || auth.role !== 'coo' || !auth.isAuthRequired || !auth.isAuthenticated || auth.isDevSession
+    || auth.isLoading || auth.isRoleSwitching || !auth.currentUserId) return null;
+  return auth.currentProfileId;
+}

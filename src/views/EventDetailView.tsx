@@ -4,6 +4,7 @@ import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import { useAppContext } from '../context/useAppContext';
 import { useAuth } from '../app/providers/useAuth';
+import { getEventCreatorApproverId } from '../features/events/services/event-form-state';
 import { useIsMobile } from '../hooks/use-mobile';
 import { timelogTravelAmount } from '../features/timelogs/services/timelog-travel';
 import { appDataSource } from '../lib/app-config';
@@ -135,7 +136,9 @@ const EventDetailView = ({ backLabel, occurrenceDate }: { backLabel?: string; oc
     setDeleteConfirm,
     setEditingTimelog,
   } = useAppContext();
-  const { currentProfileId } = useAuth();
+  const auth = useAuth();
+  const { currentProfileId } = auth;
+  const creatorApproverId = getEventCreatorApproverId(role, auth);
   const isMobile = useIsMobile();
   const [detail, setDetail] = useState(() => getEventDetailData(selectedEventId));
   const [editingEvent, setEditingEvent] = useState<Event | null>(null);
@@ -683,7 +686,7 @@ const EventDetailView = ({ backLabel, occurrenceDate }: { backLabel?: string; oc
   };
 
   const handleCopyEvent = () => {
-    setEditingEvent(createEventCopy(event));
+    setEditingEvent(createEventCopy(event, creatorApproverId));
   };
 
   const handleTimelogApprovalAction = (timelog: Timelog, action?: TimelogAction) => {

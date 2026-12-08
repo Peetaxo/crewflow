@@ -3,6 +3,7 @@ import type { Event, EventPhaseSlot, TimelogType } from '../../../types';
 import {
   createEventFormPlan,
   getEventFormDates,
+  getEventCreatorApproverId,
   serializeEventFormPlan,
   validateEventForm,
   type EventFormPlan,
@@ -273,4 +274,18 @@ describe('event form validation', () => {
       '2026-09-04': { free: false, phases: [phase('inactive', 'instal', '08:00', '', true)] },
     })).not.toThrow();
   });
+});
+
+describe('default approver for a new event', () => {
+  const coo = { role: 'coo' as const, isAuthenticated: true, isAuthRequired: true, isDevSession: false,
+    currentUserId: 'user-franta', currentProfileId: 'profile-franta', isLoading: false, isRoleSwitching: false };
+  it('uses the verified creator profile in the COO view', () => {
+    expect(getEventCreatorApproverId('coo', coo)).toBe('profile-franta');
+    expect(getEventCreatorApproverId('crewhead', coo)).toBeNull();
+  });
+  it.each([{ isLoading: true }, { isRoleSwitching: true }, { isDevSession: true }, { isAuthRequired: false },
+    { isAuthenticated: false }, { role: 'crewhead' as const }, { currentUserId: null }, { currentProfileId: null }])(
+    'does not nominate a creator from incomplete, simulated or non-COO auth %j', change => {
+      expect(getEventCreatorApproverId('coo', { ...coo, ...change })).toBeNull();
+    });
 });

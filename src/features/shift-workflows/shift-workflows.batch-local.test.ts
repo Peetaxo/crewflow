@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createEmptyEvent } from '../events/services/events.service';
 import type { AppDataSnapshot } from '../../lib/app-data';
 import type { Contractor, Event, Timelog } from '../../types';
 import type { ShiftWorkflowScope } from './shift-workflows.contract';
@@ -305,6 +306,28 @@ describe('frozen local rounds and approval lifecycle', () => {
     expect(f.data.invoices).toEqual([]);
     expect(f.store.executeBatch(ch, handoff)).toEqual(f.store.executeBatch({ ...ch, role: 'coo' }, handoff));
     expect(() => f.store.executeBatch({ ...ch, role: 'crew' }, handoff)).toThrow();
+  });
+
+  it('routes other crew hours through CH to the COO who created the event with a different on-site contact', () => {
+    const f = fixture();
+    f.data.events = f.data.events.map(event => ({ ...createEmptyEvent(coo.profileId), ...event,
+      contactProfileId: ch.profileId, coordinatorProfileId: ch.profileId }));
+    f.store.executeBatch(crew, f.draft('submit'));
+    const handoff = f.transition('handoff');
+    const pending = parseShiftBatchResult(f.store.executeBatch(ch, handoff), handoff);
+    expect(pending.timelogs.map(t => [t.contractor_id, t.approval?.approver_user_id])).toEqual([
+      [profile, coo.userId], [profile, coo.userId],
+    ]);
+    const decision = f.transition('approve');
+    expect(parseShiftBatchResult(f.store.executeBatch(coo, decision), decision).round?.status).toBe('approved');
+  });
+
+  it('keeps hours at CH when the default event approver also authored the report', () => {
+    const f = fixture();
+    f.data.events = f.data.events.map(event => ({ ...createEmptyEvent(crew.profileId), ...event }));
+    f.store.executeBatch(crew, f.draft('submit'));
+    expect(() => f.store.executeBatch(ch, f.transition('handoff'))).toThrow('Schvalovatel hodin musí být jiná osoba');
+    expect(f.data.timelogs.slice(0, 2).map(t => t.status)).toEqual(['pending_ch', 'pending_ch']);
   });
 
   it('rejects incompatible/missing approvers, self approval and rebound frozen identities', () => {

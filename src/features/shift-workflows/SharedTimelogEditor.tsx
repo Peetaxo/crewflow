@@ -6,6 +6,8 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { Button } from '../../components/ui/button';
 import { Textarea } from '../../components/ui/textarea';
 import type { Role } from '../../types';
+import { EventApproverSettings } from './EventApproverSettings';
+import { ShiftWorkflowError } from './shift-workflows.contract';
 import { SharedCrewEvidenceDialog } from './SharedCrewEvidenceDialog';
 import { ShiftEvidenceTotal } from './ShiftEvidenceTotal';
 import { correctionDayChanges, isTravelOnlyCorrection } from '../timelogs/services/timelog-change-summary';
@@ -131,11 +133,17 @@ function SharedManagerEvidenceDialog({ data, role, session, editorSessionKey, ac
     {reviewingChanges && affectedEventField}
   </div>;
   const visibleActionError = actionError !== INCOMPLETE_TIMELOG_TRAVEL_MESSAGE || travelDraft.incomplete ? actionError : null;
+  const approverSettings = canChDecide && managerReview && !openStep && source === 'supabase'
+    && state.error instanceof ShiftWorkflowError && state.error.kind === 'approver';
+  const settingsSaveFailed = approverSettings && actionError && actionError !== state.error?.message;
   const feedback = <>
     {(visibleActionError || state.error) && <p role="alert" className="text-sm text-red-700">{visibleActionError ?? state.error?.message}</p>}
+    {approverSettings && actorProfileId &&
+      <EventApproverSettings events={correctionEvents} actorProfileId={actorProfileId} contractorProfileId={round.contractorProfileId}
+        busy={state.busy || actionBusy} onSave={save => { void run(async () => { await save(); if (alive.current) onReload(); }); }} />}
     {state.refreshError && <p role="alert" className="text-sm">{state.refreshError.message}</p>}
     {state.canRetry && <Button disabled={state.busy || actionBusy} onClick={() => { void run(() => finishReview(session.retry)); }}>Opakovat stejný požadavek</Button>}
-    {(state.needsReload || state.refreshError) && <Button variant="outline" disabled={state.busy || actionBusy} onClick={requestReload}>Znovu načíst evidenci</Button>}
+    {(state.needsReload || state.refreshError || settingsSaveFailed) && <Button variant="outline" disabled={state.busy || actionBusy} onClick={requestReload}>Znovu načíst evidenci</Button>}
     {confirmClose && !editingRound && <div role="alert" className="space-y-3 rounded-2xl border border-[var(--nodu-border)] p-4">
       <p>{state.canRetry || state.busy || actionBusy ? 'Uložení ještě není potvrzené. Po opětovném otevření zkontrolujte stav.' : 'V evidenci jsou neuložené změny.'}</p>
       <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setConfirmClose(false)}>Pokračovat v úpravách</Button>

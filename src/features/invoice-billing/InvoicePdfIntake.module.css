@@ -1,0 +1,36 @@
+.basis {
+  min-width: 0;
+  padding-inline: 16px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--nodu-text) 5%, var(--nodu-paper));
+}
+
+.basis > div { padding-block: 12px; }
+.basis > div + div { border-top: 1px solid var(--nodu-border); }
+.basis dt, .detail, .fileNote { color: var(--nodu-text-soft); font-size: 13px; }
+.basis dt { margin-bottom: 3px; }
+.buyer { font-size: 17px; font-weight: 700; }
+.basis dd, .fileName { min-width: 0; overflow-wrap: anywhere; }
+.lineItem { font-weight: 650; }
+.lineItem + .lineItem { margin-top: 5px; }
+.basis .amount { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.amount dt { margin: 0; color: var(--nodu-text); font-weight: 650; }
+.amount dd { margin-left: auto; font-size: 22px; font-weight: 750; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.fileNote { display: grid; gap: 4px; }
+.fileNote h4 { color: var(--nodu-text); font-size: 15px; font-weight: 700; }
+
+.fileRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 3px 4px 3px 12px;
+  border: 1px solid var(--nodu-border);
+  border-radius: 12px;
+}
+
+.fileName { flex: 1; font-size: 14px; font-weight: 650; }
+.readFields { display: grid; min-width: 0; gap: 12px; }
+.readFields legend { font-weight: 700; }
+.readFields input { min-width: 0; min-height: 44px; font-size: 16px; }
+.warning { color: var(--nodu-warning-text); }

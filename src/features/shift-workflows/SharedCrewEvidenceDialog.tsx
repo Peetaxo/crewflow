@@ -18,7 +18,7 @@ import { getTimelogValidationError } from '../timelogs/services/timelog-validati
 import { serializeShiftReports } from './shift-workflows.batch-commands';
 import { canonicalUuid } from './shift-workflows.contract';
 import { ShiftEvidenceTotal } from './ShiftEvidenceTotal';
-import { BillingMenuRow } from '../invoice-billing/BillingMenuRow';
+import { CrewInvoicePreferenceStep } from './CrewInvoicePreferenceStep';
 import styles from '../invoice-billing/BillingPresentation.module.css';
 import { ShiftInvoiceAttachment } from './ShiftInvoiceAttachment';
 import type { SharedTimelogEditorProps } from './SharedTimelogEditor';
@@ -179,14 +179,9 @@ export function SharedCrewEvidenceDialog({ data, session, actorProfileId, actorU
     <ShiftInvoiceAttachment key={JSON.stringify([invoiceOwner, invoiceKey, round?.status])} sourceReports={sourceReports} baseAmount={earlyBase}
       invoice={invoice} editable={canEditInvoice} waiting={round?.status === 'pending_ch' || round?.status === 'pending_coo'}
       locked={locked} onChange={() => setError('')} />
-    {canEditInvoice && preference.available && !invoice.attachment && !invoice.draft && <>
-      <BillingMenuRow kind="self" aria-pressed={preference.selected} disabled={locked || preference.busy}
-        onClick={() => { void preference.save(!preference.selected); }}>
-        {preference.selected ? 'Vystavení za mě vybráno' : 'Vystavit fakturu za mě'}
-      </BillingMenuRow>
-      {preference.failed && <p role="status">Volbu fakturace se nepodařilo ověřit. Zkuste to znovu nebo ji vyberte po schválení.</p>}
-      <p className="text-sm text-[var(--nodu-text-soft)]">Vystavení potvrdíte po schválení hodin.</p>
-    </>}
+    {canEditInvoice && preference.available && !invoice.attachment && !invoice.draft &&
+      <CrewInvoicePreferenceStep key={preference.key} preference={preference} locked={locked || invoice.loading}
+        sourceReports={sourceReports} baseAmount={earlyBase} customerName={invoice.result?.customer_name} />}
   </div>;
   const switchCohort = (next: 'confirmation' | 'drafts') => {
     session.setCohort(next);

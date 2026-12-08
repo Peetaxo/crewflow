@@ -37,7 +37,7 @@ export interface ShiftWorkflowMutationResult {
 
 export class ShiftWorkflowError extends Error {
   constructor(
-    readonly kind: 'conflict' | 'denied' | 'invalid' | 'blocked' | 'ambiguous',
+    readonly kind: 'conflict' | 'denied' | 'invalid' | 'blocked' | 'ambiguous' | 'approver',
     message: string,
   ) {
     super(message);

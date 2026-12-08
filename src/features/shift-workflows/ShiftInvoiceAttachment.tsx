@@ -4,6 +4,7 @@ import { ReportEditorFrame } from '../timelogs/components/ReportEditorFrame';
 import { BillingActionButton } from '../invoice-billing/BillingActionButton';
 import { BillingMenuRow } from '../invoice-billing/BillingMenuRow';
 import styles from '../invoice-billing/BillingPresentation.module.css';
+import pdfStyles from '../invoice-billing/InvoicePdfIntake.module.css';
 import { useRef, useState } from 'react';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
@@ -33,6 +34,7 @@ export function ShiftInvoiceAttachment({ invoice, editable, waiting, locked, onC
     for (const field of edited.current) extracted[field] = '';
     invoice.fillReplacementFromPdf(file, { ...extracted, taxableSupplyDate: fields.taxableSupplyDate ?? undefined }, hasDistinctInvoiceGross(fields));
   });
+  const recognized = read.status === 'ready' ? invoicePdfFormValues(read.fields) : emptyInvoicePdfFields;
   const reference = {
     buyer: result?.customer_identity ?? { name: result?.customer_name || '' },
     sourceReports, baseAmount, preliminary: true,
@@ -94,10 +96,10 @@ export function ShiftInvoiceAttachment({ invoice, editable, waiting, locked, onC
           {sourceReports.map(part => <header key={part.id} className={styles.actionEvent}>
             {part.jobNumber && <p className={styles.actionEventCode}>{part.jobNumber}</p>}<h3>{part.eventName}</h3>
           </header>)}
-          <InvoicePdfBasis report {...reference} selected={Boolean(replacement.file)} />
-          {!replacement.file && <section className={styles.actionPanel}>
+          {!replacement.file && <InvoicePdfBasis report {...reference} selected={false} />}
+          {!replacement.file && <section className={pdfStyles.fileNote}>
             <h4>Originál faktury</h4>
-            <p>Přiložte PDF do 5 MiB. Údaje z faktury se zkusí načíst ze souboru. PDF se odešle spolu s výkazem.</p>
+            <p>Vyberte PDF do 5 MiB. Načtené údaje zkontrolujete před přiložením. PDF se odešle spolu s výkazem.</p>
           </section>}
           <InvoicePdfFilePicker actionTarget={actionTarget} file={replacement.file} busy={locked} onChange={(file) => {
             edited.current.clear();
@@ -110,13 +112,14 @@ export function ShiftInvoiceAttachment({ invoice, editable, waiting, locked, onC
           {read.status === 'manual' && <p role="status">Údaje se nepodařilo načíst. Vyplňte údaje podle originálu.</p>}
           {replacement.file && !fileError && <>
             {read.status !== 'reading' && <InvoicePdfCheck {...reference} fields={read.status === 'ready' ? read.fields : null} />}
-            <InvoicePdfEditableFields recognized={read.status === 'ready' ? invoicePdfFormValues(read.fields) : emptyInvoicePdfFields}
+            <InvoicePdfEditableFields recognized={recognized}
               editing={editFields} values={replacement} busy={locked} reading={read.status === 'reading'} early onChange={(field, value) => {
               edited.current.add(field);
               invoice.editReplacement({ [field]: value });
               onChange();
             }} />
-            {read.status === 'ready' && <button type="button" className={styles.editReadFields} onClick={() => setEditFields(!editFields)}>
+            {Object.values(recognized).some(Boolean) && <button type="button" disabled={locked} aria-expanded={editFields}
+              className={styles.editReadFields} onClick={() => setEditFields(current => !current)}>
               {editFields ? 'Dokončit úpravy údajů' : 'Upravit načtené údaje'}
             </button>}
             <div className="space-y-2 border-t border-[color:var(--nodu-border)] pt-3">
@@ -144,6 +147,7 @@ export function ShiftInvoiceAttachment({ invoice, editable, waiting, locked, onC
             </div>
           </>}
           {validation && !fileError && read.status !== 'reading' && <p role="status">{validation}</p>}
+          {replacement.file && <InvoicePdfBasis report {...reference} selected />}
           {replacement.file && <BillingActionButton target={actionTarget} disabled={locked || read.status === 'reading' || Boolean(validation)}
             onClick={() => setOpen(false)}>Přiložit k výkazu</BillingActionButton>}
         </section>

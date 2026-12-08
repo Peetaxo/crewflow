@@ -15,6 +15,7 @@ import {
 import { makeBillingCommand, type BillingCommand } from './service';
 import { useInvoicePdfRead } from './useInvoicePdfRead';
 import styles from './BillingPresentation.module.css';
+import pdfStyles from './InvoicePdfIntake.module.css';
 
 export function BillingUploadForm({ statement, busy, onCommand, actionTarget }: {
   statement: BillingStatement;
@@ -74,10 +75,10 @@ export function BillingUploadForm({ statement, busy, onCommand, actionTarget }: 
     }));
   }}>
     {inReport && <BillingActionEvent statement={statement} />}
-    {(!inReport || !file) && <InvoicePdfBasis {...reference} selected={Boolean(file)} report={inReport} />}
-    {!file && <div className={styles.actionPanel}>
+    {!file && <InvoicePdfBasis {...reference} selected={false} report={inReport} />}
+    {!file && <div className={pdfStyles.fileNote}>
       <h4 className="text-base font-semibold">Originál faktury</h4>
-      <p className="text-[color:var(--nodu-text-soft)]">Vyberte PDF do 5 MiB. Nodu zkusí načíst údaje ze souboru.</p>
+      <p className="text-[color:var(--nodu-text-soft)]">Vyberte PDF do 5 MiB. Načtené údaje pak zkontrolujte podle faktury.</p>
       {statement.status === 'document_returned' && <p className="text-[color:var(--nodu-text-soft)]">Původní verze zůstane v historii.</p>}
     </div>}
     <InvoicePdfFilePicker file={file} busy={busy} actionTarget={actionTarget} onChange={(next) => {
@@ -131,7 +132,7 @@ export function BillingUploadForm({ statement, busy, onCommand, actionTarget }: 
           'Nahrání do tohoto podkladu nyní vyžaduje shodnou celkovou částku a částku podle podkladu. Pokud jde o fakturu s DPH, označte doklad s DPH.'}
       </p>}
     </>}
-    {inReport && file && <InvoicePdfBasis {...reference} selected report />}
+    {file && <InvoicePdfBasis {...reference} selected report={inReport} />}
     {file && (inReport || validFile) && <BillingActionButton target={actionTarget} type="submit" form={formId} disabled={busy || !valid}>
       <Send aria-hidden="true" /> Odeslat PDF ke kontrole
     </BillingActionButton>}

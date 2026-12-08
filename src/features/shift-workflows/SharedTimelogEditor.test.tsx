@@ -8,7 +8,14 @@ import { ShiftWorkflowError } from './shift-workflows.contract';
 import type { ShiftEvidenceData } from './shift-evidence-loader';
 import type { Role } from '../../types';
 
-const { readInvoice, downloadInvoice } = vi.hoisted(() => ({ readInvoice: vi.fn(), downloadInvoice: vi.fn() }));
+const { contactOptions, saveEvent } = vi.hoisted(() => ({ contactOptions: vi.fn(), saveEvent: vi.fn() }));
+vi.mock('../events/services/events.service', async (original) => ({
+  ...await original<object>(), getEventContactOptions: contactOptions, saveEvent,
+}));
+const { readInvoice, downloadInvoice, preferenceRpc } = vi.hoisted(() => ({
+  readInvoice: vi.fn(), downloadInvoice: vi.fn(), preferenceRpc: vi.fn(),
+}));
+vi.mock('../../lib/supabase', () => ({ supabase: { rpc: preferenceRpc } }));
 vi.mock('./shift-invoice-attachment', async (importOriginal) => ({
   ...await importOriginal<object>(), readShiftInvoiceAttachment: readInvoice, downloadShiftInvoiceAttachment: downloadInvoice,
 }));
@@ -205,6 +212,75 @@ describe('shared evidence modal composition', () => {
     expect(screen.queryByRole('button', { name: 'Upravit výkaz' })).not.toBeInTheDocument();
   });
 
+  it('keeps the CH report open when the event contact has no COO account and lets CH explicitly choose a separate approver', async () => {
+    const value = data();
+    const [report] = value.context.timelogs;
+    report.status = 'pending_ch';
+    report.contractorProfileId = id(8);
+    value.context.contractorProfileId = id(8);
+    value.context.workflowId = null;
+    value.context.eventIds = [id(31)];
+    value.events = value.events.slice(0, 1);
+    value.events[0].contactProfileId = id(7);
+    value.events[0].contactApprovesHours = true;
+    value.events[0].allowApproverTimelogEdits = true;
+    value.context.activeRound = { id: id(40), workflowId: null, contractorProfileId: id(8), status: 'pending_ch',
+      eventIds: [id(31)], timelogIds: [report.supabaseId!], note: '', updatedAt: time };
+    value.context.timelogs = [report];
+    const option = (n: number, name: string, canApproveHours: boolean) => ({ profileId: id(n), name, canApproveHours, phone: '' });
+    const ineligible = [option(7, 'Kontakt bez účtu', false), option(8, 'Autor', true), option(3, 'Předávající CH', true)];
+    contactOptions.mockResolvedValueOnce(ineligible).mockResolvedValueOnce([...ineligible, option(9, 'Jana COO', true)]);
+    const h = setup(value, 'crewhead', 'supabase');
+    const rpc = vi.fn(async () => ({ data: null, error: { code: '22023', message: 'timelog_approver_unavailable' } }));
+    const write = createShiftBatchWriter({ client: { rpc }, localWrite: vi.fn() });
+    h.write.mockImplementation((command, assertCurrent) => write({ source: 'supabase', role: 'crewhead',
+      profileId: id(3), userId: id(4) }, command, assertCurrent));
+    fireEvent.click(screen.getByRole('button', { name: 'Schválit a poslat COO' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('schvalovatel');
+    expect(screen.queryByRole('button', { name: 'Opakovat stejný požadavek' })).toBeNull();
+    expect(await screen.findByText(/požádejte správce/i)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Obnovit seznam schvalovatelů' }));
+    const picker = await screen.findByRole('combobox', { name: 'Schvalovatel hodin' });
+    expect(within(picker).getAllByRole('option').map(o => o.textContent)).toEqual(['Vyberte schvalovatele', 'Jana COO']);
+    expect(screen.getByRole('button', { name: 'Uložit schvalovatele akce' })).toBeDisabled();
+    fireEvent.change(picker, { target: { value: id(9) } });
+    saveEvent.mockResolvedValueOnce(value.events[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Uložit schvalovatele akce' }));
+    await waitFor(() => expect(h.reload).toHaveBeenCalledOnce());
+    expect(saveEvent).toHaveBeenCalledExactlyOnceWith({ ...value.events[0], contactProfileId: id(7),
+      contactApprovesHours: false, timelogApproverProfileId: id(9), allowApproverTimelogEdits: false });
+    expect(h.close).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledOnce();
+  });
+
+  it('asks which event to configure when the server rejects a multi-event handoff', async () => {
+    const value = data();
+    value.context.timelogs.forEach(report => { report.status = 'pending_ch'; });
+    value.context.activeRound = { id: id(40), workflowId: id(10), contractorProfileId: id(3), status: 'pending_ch',
+      eventIds: value.context.eventIds, timelogIds: value.context.timelogs.map(t => t.supabaseId!), note: '', updatedAt: time };
+    contactOptions.mockResolvedValueOnce([{ profileId: id(9), name: 'Jana COO', canApproveHours: true, phone: '' }]);
+    const h = setup(value, 'crewhead', 'supabase');
+    const rpc = vi.fn(async () => ({ data: null, error: { code: '22023', message: 'shift_workflow_approver_mismatch' } }));
+    const write = createShiftBatchWriter({ client: { rpc }, localWrite: vi.fn() });
+    h.write.mockImplementation((command, assertCurrent) => write({ source: 'supabase', role: 'crewhead',
+      profileId: id(5), userId: id(6) }, command, assertCurrent));
+    fireEvent.click(screen.getByRole('button', { name: 'Předat celé kolo ke schválení' }));
+    const eventPicker = await screen.findByRole('combobox', { name: 'Akce' });
+    expect(eventPicker).toHaveValue('');
+    const chooser = screen.getByRole('combobox', { name: 'Schvalovatel hodin' });
+    expect(chooser).toBeDisabled();
+    fireEvent.change(eventPicker, { target: { value: id(32) } });
+    fireEvent.change(chooser, { target: { value: id(9) } });
+    saveEvent.mockRejectedValueOnce(new Error('Akce se mezitím změnila. Obnovte data a zkuste to znovu.'));
+    fireEvent.click(screen.getByRole('button', { name: 'Uložit schvalovatele akce' }));
+    expect(await screen.findByText('Akce se mezitím změnila. Obnovte data a zkuste to znovu.')).toBeVisible();
+    expect(saveEvent).toHaveBeenLastCalledWith(expect.objectContaining({ supabaseId: id(32), timelogApproverProfileId: id(9) }));
+    expect(h.reload).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Znovu načíst evidenci' }));
+    expect(h.reload).toHaveBeenCalledOnce();
+    expect(rpc).toHaveBeenCalledOnce();
+  });
+
   it('opens the same person review for a single round and cancels a return without changing the report', () => {
     const value = data();
     const report = value.context.timelogs[0];
@@ -325,6 +401,67 @@ function fillInvoice(file: File) {
 
 describe('optional invoice in the crew evidence editor', () => {
   beforeEach(() => { readInvoice.mockReset(); downloadInvoice.mockReset(); });
+
+  it('previews the preference, saves only on confirmation and allows changing it without losing draft hours', async () => {
+    readInvoice.mockResolvedValue(recipient);
+    preferenceRpc.mockReset().mockResolvedValueOnce({ data: false }).mockResolvedValueOnce({ data: true }).mockResolvedValueOnce({ data: false });
+    const h = setup(data(), 'crew', 'supabase');
+    editNote('Moje poznámka');
+    const choose = await screen.findByRole('button', { name: 'Vystavit fakturu za mě' });
+    await waitFor(() => expect(choose).toBeEnabled());
+    fireEvent.click(choose);
+    const step = within(screen.getByRole('dialog', { name: 'Vystavit fakturu za mě' }));
+    expect(step.getByRole('heading', { name: 'Přípravy' })).toBeVisible();
+    expect(step.getByRole('heading', { name: 'Instalace' })).toBeVisible();
+    expect(step.getByText('Předběžná částka bez DPH').parentElement).toHaveTextContent(/1\s?200\s?Kč/);
+    expect(step.queryByRole('checkbox')).not.toBeInTheDocument();
+    fireEvent.click(step.getByRole('button', { name: 'Zpět na souhrn výkazu' }));
+    expect(preferenceRpc).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Vystavit fakturu za mě' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Potvrdit výběr' }));
+    const change = await screen.findByRole('button', { name: /Změnit výběr/ });
+    expect(screen.getByText('Vystavení faktury za mě vybráno')).toBeVisible();
+    expect(screen.getAllByLabelText('Poznámka k celému výkazu')[0]).toHaveValue('Moje poznámka');
+    expect(preferenceRpc).toHaveBeenLastCalledWith('set_crew_invoice_preference', { p_self_billing: true, p_timelog_ids: [id(21), id(22)] });
+    fireEvent.click(change);
+    fireEvent.click(screen.getByRole('button', { name: 'Zrušit výběr' }));
+    expect(await screen.findByRole('button', { name: 'Vystavit fakturu za mě' })).toBeEnabled();
+    expect(preferenceRpc).toHaveBeenLastCalledWith('set_crew_invoice_preference', { p_self_billing: false, p_timelog_ids: [id(21), id(22)] });
+    expect(h.write.mock.calls.some(([command]) => command.kind === 'submit')).toBe(false);
+  });
+
+  it('keeps an unconfirmed preference editable after a network failure and retries the same choice', async () => {
+    readInvoice.mockResolvedValue(recipient);
+    preferenceRpc.mockReset().mockResolvedValueOnce({ data: false }).mockRejectedValueOnce(new Error('private reason')).mockResolvedValueOnce({ data: true });
+    setup(data(), 'crew', 'supabase');
+    review();
+    const choose = await screen.findByRole('button', { name: 'Vystavit fakturu za mě' });
+    await waitFor(() => expect(choose).toBeEnabled());
+    fireEvent.click(choose);
+    fireEvent.click(screen.getByRole('button', { name: 'Potvrdit výběr' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Uložení výběru se nepodařilo ověřit.');
+    expect(screen.queryByText('private reason')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Potvrdit výběr' }));
+    expect(await screen.findByText('Vystavení faktury za mě vybráno')).toBeVisible();
+    expect(preferenceRpc.mock.calls[2]).toEqual(preferenceRpc.mock.calls[1]);
+  });
+
+  it('rechecks the stored value after leaving an inconclusive write and shows an unknown rate without inventing an amount', async () => {
+    readInvoice.mockResolvedValue(recipient);
+    preferenceRpc.mockReset().mockResolvedValueOnce({ data: true }).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ data: false });
+    const value = data();
+    value.contractor.hasKnownRate = false;
+    setup(value, 'crew', 'supabase');
+    review();
+    fireEvent.click(await screen.findByRole('button', { name: /Změnit výběr/ }));
+    expect(screen.getByText('Předběžná částka bez DPH').parentElement).toHaveTextContent('Po schválení hodin');
+    fireEvent.click(screen.getByRole('button', { name: 'Zrušit výběr' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Uložení výběru se nepodařilo ověřit.');
+    fireEvent.click(screen.getByRole('button', { name: 'Zpět na souhrn výkazu' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Vystavit fakturu za mě' })).toBeEnabled());
+    expect(preferenceRpc).toHaveBeenLastCalledWith('get_crew_invoice_preference', { p_timelog_ids: [id(21), id(22)] });
+    expect(screen.getByRole('button', { name: 'Odeslat ke schválení' })).toBeEnabled();
+  });
 
   it('captures one PDF on submit and replays its exact contents after an inconclusive submit', async () => {
     readInvoice.mockResolvedValue(recipient);

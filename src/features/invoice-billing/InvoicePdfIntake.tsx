@@ -1,5 +1,5 @@
 import { useId, useRef } from 'react';
-import { CheckCircle2, FileText, FileUp } from 'lucide-react';
+import { CheckCircle2, ChevronRight, FileText, FileUp } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { formatBillingMoney } from './contract';
@@ -7,6 +7,7 @@ import { BillingActionButton } from './BillingActionButton';
 import { formatBillingActionMoney, formatBillingDate } from './billing-presentation';
 import { checkInvoicePdfReferences, parseInvoicePdfAmount, sameInvoiceAmount, type InvoiceBuyer, type InvoicePdfFields, type InvoicePdfFormFields } from './invoice-pdf-fields';
 import styles from './BillingPresentation.module.css';
+import pdfStyles from './InvoicePdfIntake.module.css';
 
 export interface InvoiceSourceReference {
   id: string;
@@ -27,31 +28,29 @@ export function InvoicePdfBasis({ buyer, sourceReports, baseAmount, preliminary 
 }) {
   const address = [buyer.street, [buyer.zip, buyer.city].filter(Boolean).join(' '), buyer.country !== 'CZ' && buyer.country].filter(Boolean).join(', ');
   const identifiers = [buyer.ico && 'IČO ' + buyer.ico, buyer.dic && 'DIČ ' + buyer.dic].filter(Boolean).join(' · ');
-  const facts = <dl className={report ? styles.actionPanel : panel}>
+  const facts = <dl className={pdfStyles.basis}>
     <div>
-      <dt className={muted}>Odběratel</dt>
-      <dd className="font-semibold break-words">{buyer.name}</dd>
-      {report ? <dd className={muted}>{[address, identifiers].filter(Boolean).join(' · ')}</dd> : <>
-        {address && <dd className={muted}>{address}</dd>}
-        {identifiers && <dd className={muted}>{identifiers}</dd>}
-      </>}
+      <dt>Odběratel</dt>
+      <dd className={pdfStyles.buyer}>{buyer.name}</dd>
+      {address && <dd className={pdfStyles.detail}>{address}</dd>}
+      {identifiers && <dd className={pdfStyles.detail}>{identifiers}</dd>}
     </div>
-    {sourceReports.length > 0 && <div className="border-t border-[color:var(--nodu-border)] pt-3">
-      <dt className={muted}>{sourceReports.length === 1 ? 'Text položky' : 'Text položek'}</dt>
-      {sourceReports.map(({ id, eventName, jobNumber }) => <dd className="font-semibold break-words" key={id}>
+    {sourceReports.length > 0 && <div>
+      <dt>{sourceReports.some(item => item.jobNumber) ? 'Kód a text do položky faktury' : 'Text položky faktury'}</dt>
+      {sourceReports.map(({ id, eventName, jobNumber }) => <dd className={pdfStyles.lineItem} key={id}>
         {[jobNumber, eventName, 'Práce na akci'].filter(Boolean).join(' · ')}
       </dd>)}
     </div>}
-    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-t border-[color:var(--nodu-border)] pt-3">
-      <dt className="font-semibold">{preliminary ? 'Předběžná částka bez DPH' : report ? 'Částka bez DPH' : 'Částka podle podkladu bez DPH'}</dt>
-      <dd className="text-xl font-bold tabular-nums">{baseAmount === null ? 'Po schválení výkazu' : report ? formatBillingActionMoney(baseAmount) : formatBillingMoney(baseAmount)}</dd>
+    <div className={pdfStyles.amount}>
+      <dt>{preliminary ? 'Předběžná částka bez DPH' : report ? 'Částka bez DPH' : 'Částka podle podkladu bez DPH'}</dt>
+      <dd>{baseAmount === null ? 'Po schválení výkazu' : report ? formatBillingActionMoney(baseAmount) : formatBillingMoney(baseAmount)}</dd>
     </div>
   </dl>;
-  return selected ? <details className="space-y-2">
-    <summary className="cursor-pointer font-semibold">Údaje pro vaši fakturu</summary>
+  return selected ? <details className={styles.actionDisclosure}>
+    <summary><ChevronRight size={16} aria-hidden="true" />Údaje pro vaši fakturu</summary>
     {facts}
-  </details> : <section className="space-y-2">
-    <h4 className="text-base font-semibold">Údaje pro vaši fakturu</h4>
+  </details> : <section className={styles.actionGroup}>
+    <h4>Údaje pro vaši fakturu</h4>
     {facts}
   </section>;
 }
@@ -68,9 +67,9 @@ export function InvoicePdfFilePicker({ file, busy = false, onChange, actionTarge
         event.target.value = '';
         onChange(next);
       }} />
-    {file ? <div className="flex min-w-0 items-center gap-2 rounded-xl border border-[color:var(--nodu-border)] py-1 pl-3 pr-1">
+    {file ? <div className={pdfStyles.fileRow}>
       <FileText size={18} aria-hidden="true" className="shrink-0" />
-      <span className="min-w-0 flex-1 break-words font-semibold">{file.name}</span>
+      <span className={pdfStyles.fileName}>{file.name}</span>
       <Button type="button" variant="ghost" className="min-h-11" aria-label="Změnit PDF" disabled={busy} onClick={() => input.current?.click()}>Změnit</Button>
     </div> : <BillingActionButton type="button" target={actionTarget} disabled={busy} onClick={() => input.current?.click()}>
       <FileUp aria-hidden="true" /> Vybrat PDF
@@ -92,22 +91,25 @@ export function InvoicePdfCheck({ buyer, sourceReports, baseAmount, fields, prel
   const net = fields?.baseAmount ?? null;
   const compared = net ?? total;
   const consistent = compared !== null && baseAmount !== null && sameInvoiceAmount(compared, baseAmount);
-  const basis = preliminary ? 'předběžné částce' : 'podkladu';
-  if (expectedGross !== undefined) {
-    const grossMatches = total !== null && expectedGross !== null && sameInvoiceAmount(total, expectedGross);
+  if (expectedGross !== undefined || preliminary) {
+    const grossMatches = total !== null && expectedGross !== null && expectedGross !== undefined && sameInvoiceAmount(total, expectedGross);
     const referencesMatch = check?.customer === 'matched' && codes.length > 0 && check.foundJobNumbers.length === codes.length;
     return <section className={styles.actionGroup}>
-      <h4>Kontrola proti podkladu</h4>
+      <h4>{preliminary ? 'Kontrola proti výkazu' : 'Kontrola proti podkladu'}</h4>
       <div className={styles.actionPanel}>
         <dl className={styles.actionFacts}>
           <div><dt>Odběratel</dt><dd>{check?.customer === 'matched' ? buyer.name : check?.customer === 'different'
             ? 'Údaje se liší od podkladu' : 'Ověřte v PDF'}</dd></div>
-          {codes.length > 0 && <div><dt>{codes.length === 1 ? 'Kód v položce' : 'Kódy v položkách'}</dt>
+          {codes.length > 0 && <div><dt>{preliminary ? 'Kód v PDF' : codes.length === 1 ? 'Kód v položce' : 'Kódy v položkách'}</dt>
             <dd>{codes.map(code => <span key={code}>{code}{!check?.foundJobNumbers.includes(code) && <small> · ověřte v PDF</small>}</span>)}</dd>
           </div>}
           {net !== null && <div><dt>Základ bez DPH v PDF</dt><dd>{formatBillingActionMoney(net)}</dd></div>}
           <div className={styles.actionTotal}><dt>Částka v PDF</dt><dd>{total === null ? 'K doplnění' : formatBillingActionMoney(total)}</dd></div>
         </dl>
+        {preliminary && compared !== null && baseAmount !== null && <p className={consistent ? styles.actionMatch : pdfStyles.warning}>
+          {consistent && <CheckCircle2 size={16} aria-hidden="true" />}
+          {net === null ? 'Částka k úhradě' : 'Základ bez DPH'} {consistent ? 'odpovídá předběžné částce' : 'se liší od předběžné částky'}.
+        </p>}
         {referencesMatch && consistent && grossMatches && <p className={styles.actionMatch}>
           <CheckCircle2 size={16} aria-hidden="true" /> Údaje odpovídají podkladu
         </p>}
@@ -115,7 +117,7 @@ export function InvoicePdfCheck({ buyer, sourceReports, baseAmount, fields, prel
     </section>;
   }
   return <section className="space-y-2">
-    <h4 className="text-base font-semibold">{preliminary ? 'Kontrola proti výkazu' : 'Kontrola proti podkladu'}</h4>
+    <h4 className="text-base font-semibold">Kontrola proti podkladu</h4>
     <div className={panel}>
       {check?.customer === 'matched' ? <p className="font-semibold text-[color:var(--nodu-success-text)]">Údaje odběratele odpovídají podkladu.</p>
         : <p>{check?.customer === 'different' ? 'IČO nebo DIČ odběratele se liší od podkladu.' : 'Odběratele ověřte v PDF.'}</p>}
@@ -134,7 +136,7 @@ export function InvoicePdfCheck({ buyer, sourceReports, baseAmount, fields, prel
         </div>}
       </dl>
       {compared !== null && baseAmount !== null && <p className={consistent ? 'text-[color:var(--nodu-success-text)]' : 'text-[color:var(--nodu-warning-text)]'}>
-        {net === null ? 'Částka k úhradě' : 'Základ bez DPH'} {consistent ? 'odpovídá' : 'se liší od'} {consistent ? basis : preliminary ? 'předběžné částky' : 'podkladu'}.
+        {net === null ? 'Částka k úhradě' : 'Základ bez DPH'} {consistent ? 'odpovídá podkladu' : 'se liší od podkladu'}.
       </p>}
     </div>
   </section>;
@@ -157,7 +159,7 @@ export function InvoicePdfEditableFields({ values, onChange, busy = false, readi
     { field: 'dueDate', label: early ? 'Datum splatnosti' : 'Splatnost', type: 'date' },
     { field: 'totalAmount', label: early ? 'Celková částka (Kč)' : 'Celková částka v PDF (Kč)', inputMode: 'decimal' },
   ];
-  return <fieldset disabled={busy} className={review ? styles.reviewFields : 'grid min-w-0 gap-3 sm:grid-cols-2'}>
+  return <fieldset disabled={busy} className={review ? pdfStyles.readFields : 'grid min-w-0 gap-3 sm:grid-cols-2'}>
     <legend className="mb-2 text-base font-semibold">{review ? 'Načteno z PDF' : 'Údaje z originálu'}</legend>
     {fields.map(({ field, label, ...input }) => {
       const missing = !reading && !values[field];
